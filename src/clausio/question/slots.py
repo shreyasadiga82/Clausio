@@ -261,7 +261,11 @@ def _extract_scenario_facts(
         # Enum attribute fact when surface directly names an enum value (e.g. "minor offence", "major offence", "severe offence")
         if val_type == "enum" and concept is not None and concept.askable:
             surf_tok = next(
-                (w for w in ("minor", "major", "severe", "tier_1", "tier_2") if w in tokens[m.start_token : m.end_token]),
+                (
+                    w
+                    for w in ("minor", "major", "severe", "tier_1", "tier_2")
+                    if w in tokens[m.start_token : m.end_token]
+                ),
                 None,
             )
             if surf_tok is not None:
@@ -548,7 +552,9 @@ def compile_question(
         if goal_cids:
             g_pred = _concept_predicate(goal_cids[0], ontology)
             goal = _build_goal_for_predicate(g_pred, subject, kb, polar_yes=True)
-        elif "unmapped_wh_target" not in missing_slots and "unmapped_qualifier" not in missing_slots:
+        elif (
+            "unmapped_wh_target" not in missing_slots and "unmapped_qualifier" not in missing_slots
+        ):
             inferred = _infer_goal_from_kb()
             if inferred is not None:
                 goal = inferred
@@ -592,7 +598,9 @@ def compile_question(
         if inferred is not None:
             goal = inferred
         elif non_entity_cids:
-            fallback_cids = [c for c in non_entity_cids if c not in consumed_cids] or non_entity_cids
+            fallback_cids = [
+                c for c in non_entity_cids if c not in consumed_cids
+            ] or non_entity_cids
             g_cid = fallback_cids[0]
             g_pred = _concept_predicate(g_cid, ontology)
             goal = _build_goal_for_predicate(g_pred, subject, kb)

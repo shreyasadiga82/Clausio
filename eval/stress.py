@@ -43,7 +43,9 @@ def inject_char_noise(text: str, noise_rate: float, rng: random.Random) -> str:
     return "".join(chars)
 
 
-def run_scalability_suite(sizes: tuple[int, ...] = (100, 1_000, 10_000, 100_000)) -> list[dict[str, Any]]:
+def run_scalability_suite(
+    sizes: tuple[int, ...] = (100, 1_000, 10_000, 100_000),
+) -> list[dict[str, Any]]:
     """Measure build time, memory (MB), and warm query latency across 10^2 to 10^5 rules."""
     results: list[dict[str, Any]] = []
     for n in sizes:
@@ -58,7 +60,9 @@ def run_scalability_suite(sizes: tuple[int, ...] = (100, 1_000, 10_000, 100_000)
                 id=f"sr_{i}",
                 head=PredicateAtom(predicate="ok", args=[Atom(f"e_{i}"), Atom("yes")]),
                 body=[
-                    PosLiteral(atom=PredicateAtom(predicate="val", args=[Atom(f"e_{i}"), Var("X")])),
+                    PosLiteral(
+                        atom=PredicateAtom(predicate="val", args=[Atom(f"e_{i}"), Var("X")])
+                    ),
                     CompareLiteral(op=">=", left=Var("X"), right=Num(50.0)),
                 ],
                 priority=5,
@@ -97,12 +101,18 @@ def run_complex_reasoning_suite() -> dict[str, bool]:
     # 1. Depth-20 chain
     kb20 = KBStore()
     kb20.load_bulk(
-        facts=[Fact(id=f"f{i}", predicate="link", args=[Atom(f"n{i}"), Atom(f"n{i+1}")]) for i in range(20)],
+        facts=[
+            Fact(id=f"f{i}", predicate="link", args=[Atom(f"n{i}"), Atom(f"n{i + 1}")])
+            for i in range(20)
+        ],
         rules=parse_rules(
             "rule R1: IF link(X, Y) THEN path(X, Y)\nrule R2: IF link(X, Z) AND path(Z, Y) THEN path(X, Y)"
         ),
     )
-    ok_chain20 = Engine(kb20).ask(PredicateAtom(predicate="path", args=[Atom("n0"), Atom("n20")])).answer == "true"
+    ok_chain20 = (
+        Engine(kb20).ask(PredicateAtom(predicate="path", args=[Atom("n0"), Atom("n20")])).answer
+        == "true"
+    )
 
     # 2. Cyclic rules
     kb_cyc = KBStore()
@@ -116,12 +126,19 @@ def run_complex_reasoning_suite() -> dict[str, bool]:
             "rule C1: IF arc(X, Y) THEN reach(X, Y)\nrule C2: IF arc(X, Z) AND reach(Z, Y) THEN reach(X, Y)"
         ),
     )
-    ok_cycle = Engine(kb_cyc).ask(PredicateAtom(predicate="reach", args=[Atom("a"), Atom("c")])).answer == "true"
+    ok_cycle = (
+        Engine(kb_cyc).ask(PredicateAtom(predicate="reach", args=[Atom("a"), Atom("c")])).answer
+        == "true"
+    )
 
     # 3. 3-level exceptions
     kb_exc = KBStore()
     kb_exc.load_bulk(
-        facts=[Fact(id="e1", predicate="l1", args=[Atom("x")]), Fact(id="e2", predicate="l2", args=[Atom("x")]), Fact(id="e3", predicate="l3", args=[Atom("x")])],
+        facts=[
+            Fact(id="e1", predicate="l1", args=[Atom("x")]),
+            Fact(id="e2", predicate="l2", args=[Atom("x")]),
+            Fact(id="e3", predicate="l3", args=[Atom("x")]),
+        ],
         rules=parse_rules(
             """
             rule R1 priority=1: IF l1(X) THEN permit(X, yes)
@@ -130,7 +147,9 @@ def run_complex_reasoning_suite() -> dict[str, bool]:
             """
         ),
     )
-    ok_3lvl = Engine(kb_exc).ask(PredicateAtom(predicate="permit", args=[Atom("x"), Var("V")])).solutions == [{"V": Atom("yes")}]
+    ok_3lvl = Engine(kb_exc).ask(
+        PredicateAtom(predicate="permit", args=[Atom("x"), Var("V")])
+    ).solutions == [{"V": Atom("yes")}]
 
     # 4. Aggregation over 1000 facts
     kb_agg = KBStore()
@@ -138,7 +157,9 @@ def run_complex_reasoning_suite() -> dict[str, bool]:
         facts=[Fact(id=f"a{i}", predicate="item", args=[Atom("u"), Num(1.0)]) for i in range(1000)],
         rules=parse_rules("rule RA: IF count(V, item(S, V), N) THEN total_items(S, N)"),
     )
-    ok_agg = Engine(kb_agg).ask(PredicateAtom(predicate="total_items", args=[Atom("u"), Var("N")])).solutions == [{"N": Num(1000.0)}]
+    ok_agg = Engine(kb_agg).ask(
+        PredicateAtom(predicate="total_items", args=[Atom("u"), Var("N")])
+    ).solutions == [{"N": Num(1000.0)}]
 
     return {
         "depth_20_chain": ok_chain20,
@@ -153,7 +174,9 @@ def run_stress_suite(kb: KBStore, ont: Ontology, specs: list[Any]) -> dict[str, 
     rng = random.Random(42)
     eng = Engine(kb, ontology=ont)
 
-    sample_qs = json.loads((ROOT / "data" / "gold" / "academic_regulations.json").read_text(encoding="utf-8"))["questions"][:15]
+    sample_qs = json.loads(
+        (ROOT / "data" / "gold" / "academic_regulations.json").read_text(encoding="utf-8")
+    )["questions"][:15]
     noise_results: dict[str, float] = {}
     for rate in (0.05, 0.10, 0.20):
         hits = 0
@@ -162,7 +185,7 @@ def run_stress_suite(kb: KBStore, ont: Ontology, specs: list[Any]) -> dict[str, 
             cq = compile_question(noisy, ont, specs, kb=kb, use_fuzzy=True)
             if cq.matched_concepts:
                 hits += 1
-        noise_results[f"{int(rate*100)}pct"] = round(hits / len(sample_qs), 4)
+        noise_results[f"{int(rate * 100)}pct"] = round(hits / len(sample_qs), 4)
 
     # Fixed paraphrase template list
     paraphrases = [

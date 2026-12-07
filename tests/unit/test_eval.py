@@ -65,7 +65,9 @@ def test_eval_report_artifacts_generated() -> None:
     ]
     for fname in expected_files:
         fpath = rep_dir / fname
-        assert fpath.is_file() and fpath.stat().st_size > 100, f"Missing or empty report artifact: {fname}"
+        assert fpath.is_file() and fpath.stat().st_size > 100, (
+            f"Missing or empty report artifact: {fname}"
+        )
 
     payload = json.loads((rep_dir / "results.json").read_text(encoding="utf-8"))
     assert payload["llm_enabled"] is False

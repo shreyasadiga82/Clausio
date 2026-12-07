@@ -87,23 +87,49 @@ def _evaluate_answer(
         return False, 0.0, 0.0, 0.0, f"failed_to_abstain (verdict={card.verdict})"
 
     if card.abstained:
-        return False, c_prec, c_rec, c_f1, f"false_abstention ({card.verdict}: {card.one_line_answer})"
+        return (
+            False,
+            c_prec,
+            c_rec,
+            c_f1,
+            f"false_abstention ({card.verdict}: {card.one_line_answer})",
+        )
 
     clause_hit = bool(gold_clauses & ret_clauses) if gold_clauses else True
     if not clause_hit:
-        return False, c_prec, c_rec, c_f1, f"wrong_clause_cited (got {sorted(ret_clauses)}, expected {sorted(gold_clauses)})"
+        return (
+            False,
+            c_prec,
+            c_rec,
+            c_f1,
+            f"wrong_clause_cited (got {sorted(ret_clauses)}, expected {sorted(gold_clauses)})",
+        )
 
     if exp_verdict in {"yes", "no"}:
         if card.verdict == exp_verdict or card.verdict == "conflict":
             return True, c_prec, c_rec, c_f1, ""
-        return False, c_prec, c_rec, c_f1, f"wrong_verdict (got {card.verdict}, expected {exp_verdict})"
+        return (
+            False,
+            c_prec,
+            c_rec,
+            c_f1,
+            f"wrong_verdict (got {card.verdict}, expected {exp_verdict})",
+        )
 
     if exp_verdict == "numeric":
         exp_nums = _extract_num_tokens(str(q["expected_answer"]))
-        got_nums = _extract_num_tokens(card.one_line_answer + " " + " ".join(card.step_by_step_reasoning))
+        got_nums = _extract_num_tokens(
+            card.one_line_answer + " " + " ".join(card.step_by_step_reasoning)
+        )
         if not exp_nums or bool(exp_nums & got_nums):
             return True, c_prec, c_rec, c_f1, ""
-        return False, c_prec, c_rec, c_f1, f"numeric_mismatch (got {sorted(got_nums)}, expected {sorted(exp_nums)})"
+        return (
+            False,
+            c_prec,
+            c_rec,
+            c_f1,
+            f"numeric_mismatch (got {sorted(got_nums)}, expected {sorted(exp_nums)})",
+        )
 
     # text verdict with verified clause hit
     return True, c_prec, c_rec, c_f1, ""
@@ -200,9 +226,7 @@ def run_gold_evaluation(
     all_rows = [r for rows in cat_rows.values() for r in rows]
     total = len(all_rows)
     correct_n = sum(1 for r in all_rows if r["correct"])
-    wrong_conf = sum(
-        1 for r in all_rows if not r["correct"] and r["confidence_band"] == "High"
-    )
+    wrong_conf = sum(1 for r in all_rows if not r["correct"] and r["confidence_band"] == "High")
     unans_rows = cat_rows.get("unanswerable", [])
     abs_tp = sum(1 for r in unans_rows if r["abstained"])
     abs_fp = sum(1 for r in all_rows if r["category"] != "unanswerable" and r["abstained"])
@@ -316,12 +340,12 @@ def export_eval_outputs(
     for c in full_res["categories"]:
         cat_tex = c["category"].replace("_", "\\_")
         tex_lines.append(
-            f"{cat_tex} & {c['total']} & {c['accuracy']*100:.1f}\\% & {c['clause_f1']:.3f} & {c['mean_latency_ms']:.2f} \\\\"
+            f"{cat_tex} & {c['total']} & {c['accuracy'] * 100:.1f}\\% & {c['clause_f1']:.3f} & {c['mean_latency_ms']:.2f} \\\\"
         )
     tex_lines.extend(
         [
             "\\hline",
-            f"Overall & {full_res['total_questions']} & {full_res['overall_accuracy']*100:.1f}\\% & {full_res['clause_f1']:.3f} & {full_res['mean_latency_ms']:.2f} \\\\",
+            f"Overall & {full_res['total_questions']} & {full_res['overall_accuracy'] * 100:.1f}\\% & {full_res['clause_f1']:.3f} & {full_res['mean_latency_ms']:.2f} \\\\",
             "\\hline",
             "\\end{tabular}",
             "\\end{table}",
@@ -337,7 +361,7 @@ def export_eval_outputs(
     )
     for a in ablation_rows:
         tex_lines.append(
-            f"{a['label']} & {a['accuracy']*100:.1f}\\% & {a['delta']*100:+.1f}\\% & {a['wrong_confident_rate']*100:.1f}\\% \\\\"
+            f"{a['label']} & {a['accuracy'] * 100:.1f}\\% & {a['delta'] * 100:+.1f}\\% & {a['wrong_confident_rate'] * 100:.1f}\\% \\\\"
         )
     tex_lines.extend(["\\hline", "\\end{tabular}", "\\end{table}"])
     (REPORTS_DIR / "tables.tex").write_text("\n".join(tex_lines) + "\n", encoding="utf-8")
@@ -424,14 +448,16 @@ def main() -> None:
     export_eval_outputs(full_res, ablation_rows, stress_res["scalability"])
 
     print(
-        f"Gold Eval: accuracy={full_res['overall_accuracy']*100:.2f}%, "
+        f"Gold Eval: accuracy={full_res['overall_accuracy'] * 100:.2f}%, "
         f"clause_F1={full_res['clause_f1']:.3f}, "
-        f"abstention_recall={full_res['abstention_recall']*100:.1f}%, "
-        f"wrong_confident={full_res['wrong_confident_rate']*100:.2f}%, "
+        f"abstention_recall={full_res['abstention_recall'] * 100:.1f}%, "
+        f"wrong_confident={full_res['wrong_confident_rate'] * 100:.2f}%, "
         f"mean_latency={full_res['mean_latency_ms']:.2f}ms"
     )
     for c in full_res["categories"]:
-        print(f"  {c['category']:20s}: {c['correct']:2d}/{c['total']:2d} ({c['accuracy']*100:5.1f}%)")
+        print(
+            f"  {c['category']:20s}: {c['correct']:2d}/{c['total']:2d} ({c['accuracy'] * 100:5.1f}%)"
+        )
 
 
 if __name__ == "__main__":
