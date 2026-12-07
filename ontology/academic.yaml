@@ -206,3 +206,10 @@ concepts:
     unit: INR
     value_type: currency
     predicate: reevaluation_refund
+
+  - id: course_passed
+    label: theory course passing status
+    synonyms: [pass a theory course, pass the theory course, pass the course, pass a course, course_passed]
+    parents: []
+    value_type: enum
+    predicate: course_passed

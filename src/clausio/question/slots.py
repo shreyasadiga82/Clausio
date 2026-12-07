@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from clausio.kb.ontology import Ontology
-from clausio.kb.schema import Atom, Fact, Num, PredicateAtom, Var
+from clausio.kb.schema import Atom, Fact, Num, PredicateAtom, Term, Var, VarTerm
 from clausio.kb.store import KBStore
 from clausio.question.fuzzy import fuzzy_match_concepts
 from clausio.question.intents import IntentCandidate, IntentSpec, classify_intent
@@ -20,6 +20,11 @@ from clausio.question.units import ExtractedQuantity, extract_quantities
 
 _NEG_PREFIX_RE = re.compile(r"\b(?:no|not|without|zero|never|lack(?:ing)?)\s+$", re.IGNORECASE)
 _SCORE_PAIR_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\b")
+_DENOMINATOR_RE = re.compile(r"\bout\s+of\s+(\d+(?:\.\d+)?)\b", re.IGNORECASE)
+_SCENARIO_CUE_RE = re.compile(
+    r"\b(?:with|if|assuming|suppose|given|when|my|i\s+have|i\s+scored|i\s+got|student\s+with|student\s+has|scored|obtains|pays|withdraws|commits|returns)\b",
+    re.IGNORECASE,
+)
 
 
 class CompiledQuery(BaseModel):
@@ -61,6 +66,49 @@ def _intent_to_mode(intent: str) -> QueryMode:
     return mapping.get(intent, "ask")
 
 
+def _build_goal_for_predicate(
+    pred: str,
+    subject: str,
+    kb: KBStore | None,
+    *,
+    boolean_concept: bool = False,
+    polar_yes: bool = False,
+) -> PredicateAtom:
+    """Build a PredicateAtom matching the KB's actual arity and subject convention for `pred`."""
+    if kb is not None:
+        rules = kb.query_rules(head_predicate=pred)
+        if rules:
+            head_args = rules[0].head.args
+            arity = len(head_args)
+            if arity == 0:
+                return PredicateAtom(predicate=pred, args=[])
+            if arity == 1:
+                return PredicateAtom(predicate=pred, args=[Atom(subject)])
+            tail: list[Term] = (
+                [Atom("yes")]
+                if (polar_yes and arity == 2)
+                else [Var(f"X{i}" if i > 0 else "X") for i in range(arity - 1)]
+            )
+            first: Term = Atom(subject) if isinstance(head_args[0], VarTerm) else Var("S")
+            return PredicateAtom(predicate=pred, args=[first, *tail])
+
+        facts = kb.query_facts(predicate=pred)
+        if facts:
+            arity = len(facts[0].args)
+            if arity == 0:
+                return PredicateAtom(predicate=pred, args=[])
+            return PredicateAtom(
+                predicate=pred,
+                args=[Var(f"X{i}" if i > 0 else "X") for i in range(arity)],
+            )
+
+    if boolean_concept:
+        return PredicateAtom(predicate=pred, args=[Atom(subject)])
+    if polar_yes:
+        return PredicateAtom(predicate=pred, args=[Atom(subject), Atom("yes")])
+    return PredicateAtom(predicate=pred, args=[Atom(subject), Var("X")])
+
+
 def _concept_predicate(cid: str, ontology: Ontology | None) -> str:
     if cid.startswith("entity:"):
         return cid.split(":", 1)[1]
@@ -99,7 +147,14 @@ def _extract_scenario_facts(
         for qi, q in enumerate(quantities):
             if abs(q.value - float(fm.group(1))) <= 1e-6 and abs(q.start - fm.start()) <= 2:
                 frac_nums[qi] = float(fm.group(1))
-    _ = frac_nums
+    # Skip denominator quantities like "out of 100" when binding scenario facts
+    denom_spans = [(dm.start(), dm.end()) for dm in _DENOMINATOR_RE.finditer(raw_lower)]
+    for qi, q in enumerate(quantities):
+        if any(ds <= q.start <= de for ds, de in denom_spans):
+            used_qty_idx.add(qi)
+
+    if not _SCENARIO_CUE_RE.search(raw_text):
+        return facts, consumed_concept_ids
 
     # Sort matches by token position
     sorted_matches = sorted(matches, key=lambda m: m.start_token)
@@ -302,26 +357,25 @@ def compile_question(
         goal_cids = [c for c in outcome_cids if c != (askable_num[0] if askable_num else "")]
         if goal_cids:
             g_pred = _concept_predicate(goal_cids[0], ontology)
-            goal = PredicateAtom(predicate=g_pred, args=[Atom(subject), Atom("yes")])
+            goal = _build_goal_for_predicate(g_pred, subject, kb, polar_yes=True)
         elif non_entity_cids:
             g_pred = _concept_predicate(non_entity_cids[-1], ontology)
-            goal = PredicateAtom(predicate=g_pred, args=[Atom(subject), Var("X")])
+            goal = _build_goal_for_predicate(g_pred, subject, kb)
     elif outcome_cids:
         g_cid = outcome_cids[0]
         g_pred = _concept_predicate(g_cid, ontology)
         concept = ontology.concepts.get(g_cid) if ontology else None
-        if mode in {"why", "why_not"} and top_intent.intent == "why_not":
-            goal = PredicateAtom(predicate=g_pred, args=[Atom(subject), Atom("yes")])
-        elif concept and concept.value_type == "boolean":
-            goal = PredicateAtom(predicate=g_pred, args=[Atom(subject)])
-        elif mode == "ask" and top_intent.intent == "yes_no_eligibility":
-            goal = PredicateAtom(predicate=g_pred, args=[Atom(subject), Atom("yes")])
-        else:
-            goal = PredicateAtom(predicate=g_pred, args=[Atom(subject), Var("X")])
+        is_bool = bool(concept and concept.value_type == "boolean")
+        is_polar_yes = (mode in {"why", "why_not"} and top_intent.intent == "why_not") or (
+            mode == "ask" and top_intent.intent == "yes_no_eligibility"
+        )
+        goal = _build_goal_for_predicate(
+            g_pred, subject, kb, boolean_concept=is_bool, polar_yes=is_polar_yes
+        )
     elif non_entity_cids:
         g_cid = non_entity_cids[0]
         g_pred = _concept_predicate(g_cid, ontology)
-        goal = PredicateAtom(predicate=g_pred, args=[Atom(subject), Var("X")])
+        goal = _build_goal_for_predicate(g_pred, subject, kb)
     else:
         missing_slots.append("concept")
 
