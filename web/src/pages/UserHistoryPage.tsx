@@ -2,6 +2,7 @@ import { BookOpen, History, Search, Star } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { api } from '../api/client'
 import type { RouteKey } from '../components/CommandPalette'
+import { StaggerGroup, StaggerItem } from '../components/ui/Motion3D'
 import { EmptyState } from '../components/ui/Overlays'
 import { Badge, Button, Card, Input } from '../components/ui/Primitives'
 import { useClausio } from '../context/ClausioContext'
@@ -91,9 +92,10 @@ export function UserHistoryPage({
           }
         />
       ) : (
-        <div className="space-y-3">
+        <StaggerGroup className="space-y-3">
           {filtered.map((item) => (
-            <Card key={item.id} className="space-y-3">
+            <StaggerItem key={item.id}>
+              <Card className="space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -157,7 +159,7 @@ export function UserHistoryPage({
                       key={`${item.id}_c_${idx}`}
                       type="button"
                       onClick={() => openSourceViewer(c)}
-                      className="inline-flex items-center gap-1 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1 font-mono text-[11px] text-[var(--text-2)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+                      className="btn-3d-secondary inline-flex items-center gap-1 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1 font-mono text-[11px] text-[var(--text-2)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[var(--accent)] hover:text-[var(--accent)] hover:shadow-[0_6px_14px_rgba(94,234,212,0.16)] cursor-pointer"
                     >
                       <BookOpen className="h-3 w-3" />
                       {api.formatCitationLabel(c)}
@@ -165,9 +167,10 @@ export function UserHistoryPage({
                   ))}
                 </div>
               )}
-            </Card>
+              </Card>
+            </StaggerItem>
           ))}
-        </div>
+        </StaggerGroup>
       )}
     </div>
   )

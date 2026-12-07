@@ -272,13 +272,18 @@ export function AskPage({
 
                 {/* Structured AnswerCard */}
                 <div
-                  className={`surface-card p-5 space-y-4 ${
+                  className={`surface-card-3d p-5 space-y-4 ${
                     activeTurn?.id === turn.id ? 'border-[var(--border-strong)]' : ''
                   }`}
                 >
                   {/* 1. Verdict Header + Confidence */}
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
+                    <motion.div
+                      initial={reduced ? false : { scale: 0.92, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      transition={{ type: 'spring', stiffness: 380, damping: 24 }}
+                      className="flex items-center gap-2.5"
+                    >
                       {c.verdict === 'yes' || c.verdict === 'value' ? (
                         <CheckCircle2 className="h-5 w-5 text-[var(--success)]" />
                       ) : c.verdict === 'no' ? (
@@ -291,7 +296,7 @@ export function AskPage({
                       <span className="text-[16px] font-semibold tracking-[-0.02em] text-[var(--text-1)]">
                         {vm.label}
                       </span>
-                    </div>
+                    </motion.div>
 
                     <Badge
                       tone={
@@ -382,7 +387,7 @@ export function AskPage({
                             <button
                               type="button"
                               onClick={() => openSourceViewer(cit)}
-                              className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-2)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+                              className="btn-3d-secondary inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-2)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[var(--accent)] hover:text-[var(--accent)] hover:shadow-[0_6px_14px_rgba(94,234,212,0.16)] cursor-pointer"
                             >
                               <FileText className="h-3 w-3" />
                               {cit.doc_id || 'doc'} · p.{cit.page} · Cl. {cit.clause_id}

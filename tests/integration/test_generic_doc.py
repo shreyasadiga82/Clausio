@@ -97,3 +97,56 @@ def test_arbitrary_uploaded_docx_kb_extraction_and_reasoning(tmp_path: Path) -> 
     unans = client.post("/ask", json={"question": "What is the cafeteria pizza price?"}).json()
     assert unans["answer_card"]["abstained"] is True
     assert unans["answer_card"]["verdict"] == "abstain"
+
+
+def test_arbitrary_uploaded_policy_txt_and_warranty_rules(tmp_path: Path) -> None:
+    """Upload an arbitrary synthetic HR & warranty TXT policy into an empty workspace and query it cleanly."""
+    app = create_app(preload_corpus=False, db_path=tmp_path / "generic_txt_policy.db")
+    client = TestClient(app)
+
+    boot = client.post(
+        "/auth/bootstrap-admin",
+        json={"email": "admin@clausio.test", "name": "Admin", "password": "AdminPassword123!"},
+    )
+    assert boot.status_code == 200
+
+    policy_txt = (
+        "ACME Employee & Equipment Warranty Policy\n\n"
+        "1.1 Maximum annual leave is 18 days.\n\n"
+        "1.2 Warranty Coverage: 24 months.\n\n"
+        "1.3 Minimum tenure for remote sabbatical is 36 months.\n\n"
+        "1.4 Third-party unauthorized repair is not permitted.\n\n"
+        "1.5 If warranty seal is broken then claim rejection applies.\n"
+    )
+    txt_file = tmp_path / "acme_hr_warranty_policy.txt"
+    txt_file.write_text(policy_txt, encoding="utf-8")
+
+    with txt_file.open("rb") as fh:
+        up = client.post(
+            "/documents",
+            files={"file": ("acme_hr_warranty_policy.txt", fh, "text/plain")},
+        )
+    assert up.status_code == 200
+    ext = up.json()["extraction"]
+    assert ext["facts_count"] >= 4
+    assert ext["rules_count"] >= 1
+
+    cases = [
+        ("What is the maximum annual leave?", "value", "18"),
+        ("What is the warranty coverage?", "value", "24 months"),
+        ("What is the minimum tenure for remote sabbatical?", "value", "36"),
+        ("Is third-party unauthorized repair allowed?", "no", "prohibited"),
+    ]
+    for question, expected_verdict, expected_substr in cases:
+        res = client.post("/ask", json={"question": question}).json()
+        card = res["answer_card"]
+        assert card["abstained"] is False, f"Unexpectedly abstained on: {question}"
+        assert card["verdict"] == expected_verdict, f"{question}: {card['verdict']} != {expected_verdict}"
+        assert expected_substr.lower() in card["one_line_answer"].lower()
+        assert len(card["citations"]) >= 1
+        assert len(card["proof_trees"]) >= 1
+
+    # Out-of-scope query must safely abstain
+    out_of_scope = client.post("/ask", json={"question": "What is the corporate jet parking fee?"}).json()
+    assert out_of_scope["answer_card"]["abstained"] is True
+    assert out_of_scope["answer_card"]["verdict"] == "abstain"

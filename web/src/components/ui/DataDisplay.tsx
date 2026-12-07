@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowDown, ArrowUp, Check, Copy } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 
@@ -184,30 +185,48 @@ export interface StepItem {
 }
 
 export function Stepper({ steps }: { steps: StepItem[] }) {
+  const reduced = useReducedMotion()
   return (
     <ol className="flex flex-wrap items-center gap-3">
       {steps.map((s, idx) => {
         const tone =
           s.status === 'done'
-            ? 'border-[var(--success)]/40 bg-[var(--success-soft)] text-[var(--success)]'
+            ? 'border-[var(--success)]/45 bg-[var(--success-soft)] text-[var(--success)] shadow-[0_0_14px_rgba(52,211,153,0.16)]'
             : s.status === 'active'
-              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] shadow-[0_0_18px_rgba(94,234,212,0.28)]'
               : s.status === 'error'
                 ? 'border-[var(--danger)]/40 bg-[var(--danger-soft)] text-[var(--danger)]'
                 : 'border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-3)]'
         return (
           <li key={s.label} className="flex items-center gap-2">
-            <span
-              className={`inline-flex h-6 w-6 items-center justify-center rounded-full border font-mono text-[11px] font-semibold ${tone}`}
+            <motion.span
+              key={`${s.label}-${s.status}`}
+              initial={reduced ? false : { scale: 0.78, opacity: 0.7 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+              className={`inline-flex h-6 w-6 items-center justify-center rounded-full border font-mono text-[11px] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${tone}`}
             >
               {s.status === 'done' ? <Check className="h-3 w-3" /> : idx + 1}
-            </span>
+            </motion.span>
             <div>
               <div className="text-[12px] font-medium text-[var(--text-1)]">{s.label}</div>
               {s.detail && <div className="text-[11px] text-[var(--text-3)]">{s.detail}</div>}
             </div>
             {idx < steps.length - 1 && (
-              <span className="mx-1 h-px w-5 bg-[var(--border-strong)]" aria-hidden="true" />
+              <span
+                className="relative mx-1 h-[2px] w-6 overflow-hidden rounded-full bg-[var(--border-strong)]"
+                aria-hidden="true"
+              >
+                <motion.span
+                  initial={false}
+                  animate={{
+                    scaleX: s.status === 'done' ? 1 : s.status === 'active' ? 0.5 : 0,
+                  }}
+                  transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                  style={{ originX: 0 }}
+                  className="absolute inset-0 rounded-full bg-[var(--accent)]"
+                />
+              </span>
             )}
           </li>
         )

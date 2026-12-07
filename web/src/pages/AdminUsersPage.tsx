@@ -1,6 +1,7 @@
 import { CheckCircle2, Mail, Shield, Trash2, UserCheck, Users } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api/client'
+import { StaggerGroup, StaggerItem } from '../components/ui/Motion3D'
 import { ConfirmDialog, Skeleton } from '../components/ui/Overlays'
 import { Badge, Button, Card, MetricCard } from '../components/ui/Primitives'
 import { useClausio } from '../context/ClausioContext'
@@ -106,20 +107,28 @@ export function AdminUsersPage() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <MetricCard label="Accounts" value={users.length} icon={<Users className="h-4 w-4" />} />
-        <MetricCard label="Admins" value={adminCount} icon={<Shield className="h-4 w-4" />} />
-        <MetricCard
-          label="Email Verified"
-          value={verifiedCount}
-          icon={<CheckCircle2 className="h-4 w-4" />}
-        />
-        <MetricCard
-          label="OAuth Linked"
-          value={oauthCount}
-          icon={<UserCheck className="h-4 w-4" />}
-        />
-      </div>
+      <StaggerGroup className="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <StaggerItem>
+          <MetricCard label="Accounts" value={users.length} icon={<Users className="h-4 w-4" />} />
+        </StaggerItem>
+        <StaggerItem>
+          <MetricCard label="Admins" value={adminCount} icon={<Shield className="h-4 w-4" />} />
+        </StaggerItem>
+        <StaggerItem>
+          <MetricCard
+            label="Email Verified"
+            value={verifiedCount}
+            icon={<CheckCircle2 className="h-4 w-4" />}
+          />
+        </StaggerItem>
+        <StaggerItem>
+          <MetricCard
+            label="OAuth Linked"
+            value={oauthCount}
+            icon={<UserCheck className="h-4 w-4" />}
+          />
+        </StaggerItem>
+      </StaggerGroup>
 
       {/* SMTP & OAuth Health Panel */}
       <Card className="space-y-3">

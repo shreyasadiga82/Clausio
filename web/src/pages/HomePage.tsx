@@ -31,7 +31,7 @@ import {
 } from 'recharts'
 import type { RouteKey } from '../components/CommandPalette'
 import { CytoscapeKBGraph } from '../components/CytoscapeKBGraph'
-import { HeroScene3D } from '../components/ui/Motion3D'
+import { HeroScene3D, StaggerGroup, StaggerItem } from '../components/ui/Motion3D'
 import { EmptyState, ErrorState, Skeleton } from '../components/ui/Overlays'
 import { Badge, Button, Card, MetricCard } from '../components/ui/Primitives'
 import { useClausio } from '../context/ClausioContext'
@@ -228,7 +228,7 @@ export function HomePage({
         </motion.section>
 
         {/* Right Metric Column — strictly live backend metrics */}
-        <div className="flex flex-col justify-between gap-4 lg:col-span-4">
+        <StaggerGroup className="flex flex-col justify-between gap-4 lg:col-span-4">
           {loadingWorkspace ? (
             <>
               <Skeleton className="h-24" />
@@ -237,58 +237,68 @@ export function HomePage({
             </>
           ) : (
             <>
-              <MetricCard
-                label="Documents Loaded"
-                value={documents.length}
-                sublabel={`${documents.reduce((a, d) => a + d.clauses_count, 0)} parsed clauses`}
-                icon={<FileText className="h-4 w-4" />}
-                dotTone="success"
-                onClick={() => onNavigate(isAdmin ? 'upload' : 'ask')}
-              />
+              <StaggerItem>
+                <MetricCard
+                  label="Documents Loaded"
+                  value={documents.length}
+                  sublabel={`${documents.reduce((a, d) => a + d.clauses_count, 0)} parsed clauses`}
+                  icon={<FileText className="h-4 w-4" />}
+                  dotTone="success"
+                  onClick={() => onNavigate(isAdmin ? 'upload' : 'ask')}
+                />
+              </StaggerItem>
               {isAdmin ? (
                 <>
-                  <MetricCard
-                    label="Knowledge Facts & Rules"
-                    value={kb?.facts.length ?? 0}
-                    sublabel={`${kb?.rules.length ?? 0} defeasible/strict rules`}
-                    icon={<Database className="h-4 w-4" />}
-                    dotTone="info"
-                    onClick={() => onNavigate('kb')}
-                  />
-                  <MetricCard
-                    label="Extraction Coverage"
-                    value={coveragePct}
-                    decimals={1}
-                    suffix="%"
-                    sublabel="Mean clause extraction coverage"
-                    icon={<CheckCircle2 className="h-4 w-4" />}
-                    dotTone="accent"
-                    onClick={() => onNavigate('rules')}
-                  />
+                  <StaggerItem>
+                    <MetricCard
+                      label="Knowledge Facts & Rules"
+                      value={kb?.facts.length ?? 0}
+                      sublabel={`${kb?.rules.length ?? 0} defeasible/strict rules`}
+                      icon={<Database className="h-4 w-4" />}
+                      dotTone="info"
+                      onClick={() => onNavigate('kb')}
+                    />
+                  </StaggerItem>
+                  <StaggerItem>
+                    <MetricCard
+                      label="Extraction Coverage"
+                      value={coveragePct}
+                      decimals={1}
+                      suffix="%"
+                      sublabel="Mean clause extraction coverage"
+                      icon={<CheckCircle2 className="h-4 w-4" />}
+                      dotTone="accent"
+                      onClick={() => onNavigate('rules')}
+                    />
+                  </StaggerItem>
                 </>
               ) : (
                 <>
-                  <MetricCard
-                    label="Policy Topics Covered"
-                    value={askableSummary?.askable_concepts.length ?? 0}
-                    sublabel={`${askableSummary?.rules_count ?? 0} active rules synced`}
-                    icon={<BookOpen className="h-4 w-4" />}
-                    dotTone="info"
-                    onClick={() => onNavigate('whatif')}
-                  />
-                  <MetricCard
-                    label="My Saved Queries"
-                    value={history.length}
-                    sublabel={`${history.filter((h) => h.bookmarked).length} bookmarked proofs`}
-                    icon={<History className="h-4 w-4" />}
-                    dotTone="accent"
-                    onClick={() => onNavigate('history')}
-                  />
+                  <StaggerItem>
+                    <MetricCard
+                      label="Policy Topics Covered"
+                      value={askableSummary?.askable_concepts.length ?? 0}
+                      sublabel={`${askableSummary?.rules_count ?? 0} active rules synced`}
+                      icon={<BookOpen className="h-4 w-4" />}
+                      dotTone="info"
+                      onClick={() => onNavigate('whatif')}
+                    />
+                  </StaggerItem>
+                  <StaggerItem>
+                    <MetricCard
+                      label="My Saved Queries"
+                      value={history.length}
+                      sublabel={`${history.filter((h) => h.bookmarked).length} bookmarked proofs`}
+                      icon={<History className="h-4 w-4" />}
+                      dotTone="accent"
+                      onClick={() => onNavigate('history')}
+                    />
+                  </StaggerItem>
                 </>
               )}
             </>
           )}
-        </div>
+        </StaggerGroup>
       </div>
 
       {!isAdmin ? (
