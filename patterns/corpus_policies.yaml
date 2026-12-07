@@ -1,0 +1,795 @@
+patterns:
+  # --- Academic Regulations ---
+  - id: acad_reg_deadline
+    description: Course registration deadline in working days
+    priority: 7
+    pattern: "register for courses at the start of each semester within {DURATION:dur}"
+    emit:
+      kind: fact
+      confidence: 0.95
+      head:
+        predicate: registration_deadline
+        args: ["{dur|num}"]
+
+  - id: acad_credit_bounds
+    description: Regular UG credit load bounds
+    priority: 7
+    pattern: "regular undergraduate student shall register for a minimum of {NUM:min_c} credits and a maximum of {NUM:max_c} credits"
+    emit:
+      kind: rule
+      priority: 5
+      confidence: 0.94
+      head:
+        predicate: max_credits
+        args: ["Var:S", "{max_c|num}"]
+      body:
+        - lit: pos
+          predicate: ug_student
+          args: ["Var:S"]
+
+  - id: acad_high_cgpa_credits
+    description: High CGPA credit overload allowance
+    priority: 7
+    pattern: "Students with CGPA {CMP:cmp} {NUM:thresh} may register for up to {NUM:max_c} credits"
+    emit:
+      kind: rule
+      priority: 7
+      confidence: 0.95
+      head:
+        predicate: max_credits
+        args: ["Var:S", "{max_c|num}"]
+      body:
+        - lit: pos
+          predicate: student
+          args: ["Var:S"]
+        - lit: pos
+          predicate: cgpa
+          args: ["Var:S", "Var:C"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:C"
+          right: "{thresh|num}"
+
+  - id: acad_late_reg_fee
+    description: Late registration fee
+    priority: 7
+    pattern: "Late registration after the fifth working day up to the tenth working day requires a late registration fee of {MONEY:fee}"
+    emit:
+      kind: fact
+      confidence: 0.95
+      head:
+        predicate: late_registration_fee
+        args: ["{fee|num}"]
+
+  - id: acad_cia_min
+    description: Minimum CIA passing marks
+    priority: 8
+    pattern: "Obtain {CMP:cmp} {PCT:pct} marks \\({NUM:pts} out of 40\\) in Continuous Internal Assessment"
+    emit:
+      kind: rule
+      priority: 5
+      kind_rule: strict
+      confidence: 0.96
+      head:
+        predicate: cia_passed
+        args: ["Var:S", "Atom:yes"]
+      body:
+        - lit: pos
+          predicate: cia_marks
+          args: ["Var:S", "Var:M"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:M"
+          right: "{pts|num}"
+
+  - id: acad_ese_min
+    description: Minimum ESE passing marks
+    priority: 8
+    pattern: "Obtain {CMP:cmp} {PCT:pct} marks \\({NUM:pts} out of 60\\) in the End-Semester Examination"
+    emit:
+      kind: rule
+      priority: 5
+      confidence: 0.96
+      head:
+        predicate: ese_passed
+        args: ["Var:S", "Atom:yes"]
+      body:
+        - lit: pos
+          predicate: ese_marks
+          args: ["Var:S", "Var:M"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:M"
+          right: "{pts|num}"
+
+  - id: acad_total_min
+    description: Minimum aggregate passing marks
+    priority: 8
+    pattern: "Obtain {CMP:cmp} {PCT:pct} aggregate marks \\({NUM:pts} out of 100\\) combined"
+    emit:
+      kind: rule
+      priority: 5
+      confidence: 0.96
+      head:
+        predicate: aggregate_passed
+        args: ["Var:S", "Atom:yes"]
+      body:
+        - lit: pos
+          predicate: total_marks
+          args: ["Var:S", "Var:M"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:M"
+          right: "{pts|num}"
+
+  - id: acad_lab_pass
+    description: Lab passing marks threshold
+    priority: 8
+    pattern: "For laboratory courses, {TERM:eval}; a student must score {CMP:cmp} {NUM:pts} marks out of 100 to pass"
+    emit:
+      kind: rule
+      priority: 5
+      confidence: 0.94
+      head:
+        predicate: lab_passed
+        args: ["Var:S", "Atom:yes"]
+      body:
+        - lit: pos
+          predicate: lab_marks
+          args: ["Var:S", "Var:M"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:M"
+          right: "{pts|num}"
+
+  - id: acad_probation
+    description: Academic probation below CGPA threshold
+    priority: 7
+    pattern: "student whose CGPA falls {CMP:cmp} {NUM:thresh} at the end of any academic year shall be placed on Academic Probation"
+    emit:
+      kind: rule
+      priority: 6
+      confidence: 0.96
+      head:
+        predicate: academic_probation
+        args: ["Var:S"]
+      body:
+        - lit: pos
+          predicate: student
+          args: ["Var:S"]
+        - lit: pos
+          predicate: cgpa
+          args: ["Var:S", "Var:C"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:C"
+          right: "{thresh|num}"
+
+  - id: acad_probation_cap
+    description: Credit limit while on probation
+    priority: 7
+    pattern: "student on Academic Probation shall be restricted to a maximum credit load of {NUM:cap} credits"
+    emit:
+      kind: rule
+      priority: 9
+      confidence: 0.96
+      head:
+        predicate: max_credits
+        args: ["Var:S", "{cap|num}"]
+      body:
+        - lit: pos
+          predicate: academic_probation
+          args: ["Var:S"]
+
+  - id: acad_graduation_req
+    description: Graduation eligibility rule
+    priority: 7
+    pattern: "Graduation Eligibility: To be eligible for the award of a degree, a student must complete all required program credits, have zero active backlogs, and maintain a final CGPA of {CMP:cmp} {NUM:thresh}"
+    emit:
+      kind: rule
+      priority: 6
+      confidence: 0.96
+      head:
+        predicate: graduation_eligible
+        args: ["Var:S", "Atom:yes"]
+      body:
+        - lit: pos
+          predicate: student
+          args: ["Var:S"]
+        - lit: pos
+          predicate: active_backlogs
+          args: ["Var:S", "Num:0:"]
+        - lit: pos
+          predicate: cgpa
+          args: ["Var:S", "Var:C"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:C"
+          right: "{thresh|num}"
+
+  - id: acad_backlog_promotion_bar
+    description: Backlog limit for promotion
+    priority: 7
+    pattern: "student with {NUM:thresh} or more active backlogs {TERM:when} shall (NOT|not) be promoted"
+    emit:
+      kind: rule
+      priority: 6
+      confidence: 0.95
+      head:
+        predicate: promoted
+        args: ["Var:S", "Atom:no"]
+      body:
+        - lit: pos
+          predicate: student
+          args: ["Var:S"]
+        - lit: pos
+          predicate: active_backlogs
+          args: ["Var:S", "Var:B"]
+        - lit: compare
+          op: ">="
+          left: "Var:B"
+          right: "{thresh|num}"
+
+  - id: acad_supplementary_fee
+    description: Supplementary examination eligibility and fee
+    priority: 7
+    pattern: "obtains grade F {TERM:cond} may appear in the Supplementary Examination by paying a fee of {MONEY:fee}"
+    emit:
+      kind: fact
+      confidence: 0.94
+      head:
+        predicate: supplementary_fee
+        args: ["{fee|num}"]
+
+  - id: acad_dx_no_supplementary
+    description: DX detained students barred from supplementary
+    priority: 8
+    pattern: "student detained with grade DX under {CLAUSE_REF:ref} is (NOT|not) eligible for the Supplementary Examination"
+    emit:
+      kind: rule
+      priority: 9
+      confidence: 0.96
+      head:
+        predicate: supplementary_eligible
+        args: ["Var:S", "Atom:no"]
+      body:
+        - lit: pos
+          predicate: detained_dx
+          args: ["Var:S"]
+
+  - id: acad_capstone_bar
+    description: Capstone restriction for active backlogs
+    priority: 7
+    pattern: "student who has any active backlog shall (NOT|not) be permitted to register for the Final Year Capstone Project"
+    emit:
+      kind: rule
+      priority: 5
+      confidence: 0.95
+      head:
+        predicate: capstone_eligible
+        args: ["Var:S", "Atom:no"]
+      body:
+        - lit: pos
+          predicate: active_backlogs
+          args: ["Var:S", "Var:B"]
+        - lit: compare
+          op: ">"
+          left: "Var:B"
+          right: "Num:0:"
+
+  - id: acad_capstone_merit_conflict
+    description: Capstone merit allowance (conflicting trap clause)
+    priority: 8
+    pattern: "final-year student with CGPA {CMP:cmp} {NUM:thresh} (IS|is) permitted to register for the Final Year Capstone Project"
+    emit:
+      kind: rule
+      priority: 5
+      confidence: 0.95
+      head:
+        predicate: capstone_eligible
+        args: ["Var:S", "Atom:yes"]
+      body:
+        - lit: pos
+          predicate: final_year_student
+          args: ["Var:S"]
+        - lit: pos
+          predicate: cgpa
+          args: ["Var:S", "Var:C"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:C"
+          right: "{thresh|num}"
+
+  - id: acad_inspection_fee
+    description: Answer script inspection window and fee
+    priority: 8
+    pattern: "inspect an evaluated End-Semester Examination answer script within {DURATION:dur} {TERM:ev} for a fee of {MONEY:fee}"
+    emit:
+      kind: fact
+      confidence: 0.95
+      head:
+        predicate: inspection_fee
+        args: ["{fee|num}", "{dur|num}"]
+
+  - id: acad_reeval_fee
+    description: Formal re-evaluation window and fee
+    priority: 8
+    pattern: "Formal re-evaluation of an End-Semester Examination script may be requested within {DURATION:dur} {TERM:ev} upon payment of a re-evaluation fee of {MONEY:fee}"
+    emit:
+      kind: fact
+      confidence: 0.95
+      head:
+        predicate: reevaluation_fee
+        args: ["{fee|num}", "{dur|num}"]
+
+  - id: acad_reeval_refund
+    description: Re-evaluation fee refund condition
+    priority: 8
+    pattern: "re-evaluated score increases by {NUM:inc} marks or more, {PCT:pct} of the re-evaluation fee \\({MONEY:fee}\\) shall be refunded"
+    emit:
+      kind: rule
+      priority: 6
+      confidence: 0.95
+      head:
+        predicate: reevaluation_refund
+        args: ["Var:S", "{fee|num}"]
+      body:
+        - lit: pos
+          predicate: score_increase
+          args: ["Var:S", "Var:D"]
+        - lit: compare
+          op: ">="
+          left: "Var:D"
+          right: "{inc|num}"
+
+  - id: acad_cia_no_reeval
+    description: CIA not eligible for re-evaluation
+    priority: 8
+    pattern: "Continuous Internal Assessment components, practical examinations, and viva-voce marks are (NOT|not) eligible for formal re-evaluation"
+    emit:
+      kind: fact
+      confidence: 0.96
+      truth: "false"
+      head:
+        predicate: component_reeval_eligible
+        args: ["Atom:cia"]
+
+  # --- Scholarship & Fee Policy ---
+  - id: schol_tier1
+    description: Tier 1 Merit Excellence Scholarship
+    priority: 8
+    pattern: "Merit Excellence Scholarship \\(Tier 1\\): {TERM:intro} with CGPA {CMP:cmp} {NUM:cgpa} \\({TERM:rank}\\) and zero active backlogs is eligible for a Tier 1 Merit Scholarship of {MONEY:amt}"
+    emit:
+      kind: rule
+      priority: 6
+      confidence: 0.96
+      head:
+        predicate: scholarship_eligible
+        args: ["Var:S", "Atom:tier_1", "{amt|num}"]
+      body:
+        - lit: pos
+          predicate: cgpa
+          args: ["Var:S", "Var:C"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:C"
+          right: "{cgpa|num}"
+        - lit: pos
+          predicate: active_backlogs
+          args: ["Var:S", "Num:0:"]
+
+  - id: schol_tier2
+    description: Tier 2 Merit-cum-Means Scholarship
+    priority: 8
+    pattern: "Merit-cum-Means Scholarship \\(Tier 2\\): A student with CGPA {CMP:cmp} {NUM:cgpa}, zero active backlogs, and Annual Family Income {CMP:icmp} {MONEY:inc} \\({TERM:lakh}\\) is eligible for a Tier 2 Scholarship of {MONEY:amt}"
+    emit:
+      kind: rule
+      priority: 6
+      confidence: 0.96
+      head:
+        predicate: scholarship_eligible
+        args: ["Var:S", "Atom:tier_2", "{amt|num}"]
+      body:
+        - lit: pos
+          predicate: cgpa
+          args: ["Var:S", "Var:C"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:C"
+          right: "{cgpa|num}"
+        - lit: pos
+          predicate: active_backlogs
+          args: ["Var:S", "Num:0:"]
+        - lit: pos
+          predicate: family_income
+          args: ["Var:S", "Var:I"]
+        - lit: compare
+          op: "{icmp|op}"
+          left: "Var:I"
+          right: "{inc|num}"
+
+  - id: schol_pwd_waiver
+    description: PwD 100% tuition waiver exception
+    priority: 9
+    pattern: "Notwithstanding income brackets in {CLAUSE_REF:ref}, a student holding a valid benchmark disability certificate \\(>= {PCT:pct} disability\\) shall receive a {PCT:waiver} tuition fee waiver"
+    emit:
+      kind: rule
+      priority: 10
+      confidence: 0.96
+      exception_of_clause: "{ref|clause_id}"
+      head:
+        predicate: tuition_waiver
+        args: ["Var:S", "{waiver|num}"]
+      body:
+        - lit: pos
+          predicate: disability_pct
+          args: ["Var:S", "Var:D"]
+        - lit: compare
+          op: ">="
+          left: "Var:D"
+          right: "{pct|num}"
+
+  - id: schol_no_stacking
+    description: No stacking of 100% waiver with Tier 1/2 scholarship
+    priority: 7
+    pattern: "No-Stacking Rule \\(Trap A\\): A student receiving a Slab A \\(100%\\) tuition waiver under {CLAUSE_REF:ref} or {CLAUSE_REF:ref2} shall (NOT|not) simultaneously receive a Tier 1 or Tier 2 cash scholarship"
+    emit:
+      kind: rule
+      priority: 7
+      confidence: 0.95
+      head:
+        predicate: scholarship_cash_allowed
+        args: ["Var:S", "Atom:no"]
+      body:
+        - lit: pos
+          predicate: tuition_waiver
+          args: ["Var:S", "Num:100:%"]
+
+  - id: schol_topper_exception
+    description: Topper stipend exception overriding no-stacking
+    priority: 9
+    pattern: "Topper Stipend Exception {TERM:tag}: The highest-ranked student in each department \\(CGPA >= {NUM:cgpa}\\) (IS|is) entitled to receive the Tier 1 Merit Scholarship of {MONEY:amt}"
+    emit:
+      kind: rule
+      priority: 10
+      confidence: 0.95
+      head:
+        predicate: scholarship_cash_allowed
+        args: ["Var:S", "Atom:yes"]
+      body:
+        - lit: pos
+          predicate: department_topper
+          args: ["Var:S"]
+        - lit: pos
+          predicate: cgpa
+          args: ["Var:S", "Var:C"]
+        - lit: compare
+          op: ">="
+          left: "Var:C"
+          right: "{cgpa|num}"
+
+  - id: schol_late_fee_tier1
+    description: Flat late fee for 1-15 days
+    priority: 8
+    pattern: "Payments made between {DURATION:d1} and {DURATION:d2} past the Semester Start Date incur a flat late fee of {MONEY:fee}"
+    emit:
+      kind: rule
+      priority: 6
+      confidence: 0.95
+      head:
+        predicate: late_fee
+        args: ["Var:S", "{fee|num}"]
+      body:
+        - lit: pos
+          predicate: days_late
+          args: ["Var:S", "Var:D"]
+        - lit: between
+          value: "Var:D"
+          low: "{d1|num}"
+          high: "{d2|num}"
+
+  - id: schol_late_fee_tier2
+    description: Base + daily late fee for 16-30 days
+    priority: 8
+    pattern: "Payments made between {DURATION:d1} and {DURATION:d2} past the Semester Start Date incur a late fee of {MONEY:base} plus {MONEY:daily} per additional day"
+    emit:
+      kind: rule
+      priority: 6
+      confidence: 0.95
+      head:
+        predicate: late_fee_bracket2
+        args: ["Var:S", "{base|num}", "{daily|num}"]
+      body:
+        - lit: pos
+          predicate: days_late
+          args: ["Var:S", "Var:D"]
+        - lit: between
+          value: "Var:D"
+          low: "{d1|num}"
+          high: "{d2|num}"
+
+  - id: schol_tier1_renewal
+    description: Tier 1 renewal thresholds
+    priority: 8
+    pattern: "To renew a Tier 1 scholarship, the student must maintain CGPA {CMP:cmp} {NUM:cgpa}, achieve at least {PCT:att} attendance"
+    emit:
+      kind: rule
+      priority: 6
+      confidence: 0.95
+      head:
+        predicate: renew_tier_1
+        args: ["Var:S", "Atom:yes"]
+      body:
+        - lit: pos
+          predicate: cgpa
+          args: ["Var:S", "Var:C"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:C"
+          right: "{cgpa|num}"
+        - lit: pos
+          predicate: attendance
+          args: ["Var:S", "Var:A"]
+        - lit: compare
+          op: ">="
+          left: "Var:A"
+          right: "{att|num}"
+
+  - id: schol_tier2_renewal
+    description: Tier 2 renewal thresholds
+    priority: 8
+    pattern: "To renew a Tier 2 scholarship, the student must maintain CGPA {CMP:cmp} {NUM:cgpa}, Annual Family Income {CMP:icmp} {MONEY:inc}, and zero active backlogs"
+    emit:
+      kind: rule
+      priority: 6
+      confidence: 0.95
+      head:
+        predicate: renew_tier_2
+        args: ["Var:S", "Atom:yes"]
+      body:
+        - lit: pos
+          predicate: cgpa
+          args: ["Var:S", "Var:C"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:C"
+          right: "{cgpa|num}"
+        - lit: pos
+          predicate: family_income
+          args: ["Var:S", "Var:I"]
+        - lit: compare
+          op: "{icmp|op}"
+          left: "Var:I"
+          right: "{inc|num}"
+        - lit: pos
+          predicate: active_backlogs
+          args: ["Var:S", "Num:0:"]
+
+  # --- Lab & Hostel Conduct Policy ---
+  - id: cond_high_risk_solo_ban
+    description: Solo entry ban in High-Risk labs
+    priority: 8
+    pattern: "Solo entry into a High-Risk Wet/Hardware Lab is strictly prohibited; at least {WORD:cnt} certified personnel must be present"
+    emit:
+      kind: rule
+      priority: 8
+      rule_kind: strict
+      confidence: 0.96
+      head:
+        predicate: high_risk_lab_allowed
+        args: ["Var:S", "Atom:no"]
+      body:
+        - lit: pos
+          predicate: personnel_count
+          args: ["Var:S", "Var:N"]
+        - lit: compare
+          op: "<"
+          left: "Var:N"
+          right: "Num:2:"
+
+  - id: cond_overnight_exception
+    description: Overnight computing exception overriding Clause 2.1
+    priority: 9
+    pattern: "Overnight Computing Exception: Notwithstanding {CLAUSE_REF:ref}, postgraduate research scholars and final-year capstone students with written faculty advisor endorsement may access General Computing Labs until {TIME:until}"
+    emit:
+      kind: rule
+      priority: 9
+      confidence: 0.95
+      exception_of_clause: "{ref|clause_id}"
+      head:
+        predicate: computing_lab_close_time
+        args: ["Var:S", "Str:{until}"]
+      body:
+        - lit: pos
+          predicate: advisor_endorsement
+          args: ["Var:S"]
+
+  - id: cond_curfew_time
+    description: Hostel curfew return hour
+    priority: 7
+    pattern: "undergraduate hostel residents must return to their assigned hostel block before {TIME:curfew}"
+    emit:
+      kind: fact
+      confidence: 0.95
+      head:
+        predicate: curfew_start_time
+        args: ["Str:{curfew}"]
+
+  - id: cond_kettle_ban
+    description: Prohibition of heating appliances (Trap A)
+    priority: 7
+    pattern: "Hostel Cooking Prohibition \\(Trap A\\): Possession or operation of any electrical heating or cooking appliance inside hostel rooms is strictly prohibited and classified as a {WORD:level} Offence"
+    emit:
+      kind: rule
+      priority: 5
+      confidence: 0.95
+      head:
+        predicate: kettle_allowed
+        args: ["Var:S", "Atom:no"]
+      body:
+        - lit: pos
+          predicate: hostel_resident
+          args: ["Var:S"]
+
+  - id: cond_kettle_medical_override
+    description: CMO medical kettle allowance (Trap B)
+    priority: 9
+    pattern: "Medical Kettle Allowance {TERM:tag}: Residents with a documented chronic medical condition certified by the Chief Medical Officer are permitted to keep a single auto-cutoff electric kettle"
+    emit:
+      kind: rule
+      priority: 9
+      confidence: 0.95
+      head:
+        predicate: kettle_allowed
+        args: ["Var:S", "Atom:yes"]
+      body:
+        - lit: pos
+          predicate: cmo_medical_kettle_cert
+          args: ["Var:S"]
+
+  - id: cond_repeat_minor_escalation
+    description: Second Minor Offence escalates to Major Offence
+    priority: 8
+    pattern: "Repeat-Offence Escalation: A second Minor Offence committed within {DURATION:win} of a prior Minor Offence automatically escalates to a {WORD:target} Offence with a fine of {MONEY:fine}"
+    emit:
+      kind: rule
+      priority: 8
+      confidence: 0.96
+      head:
+        predicate: escalated_offence
+        args: ["Var:S", "{target|snake}", "{fine|num}"]
+      body:
+        - lit: pos
+          predicate: prior_minor_months_ago
+          args: ["Var:S", "Var:M"]
+        - lit: compare
+          op: "<="
+          left: "Var:M"
+          right: "{win|num}"
+
+  - id: cond_repeat_major_escalation
+    description: Second Major Offence escalates to Severe Offence
+    priority: 8
+    pattern: "second Major Offence committed within {DURATION:win} of a prior Major Offence automatically escalates to a {WORD:target} Offence resulting in a fine of {MONEY:fine}"
+    emit:
+      kind: rule
+      priority: 8
+      confidence: 0.96
+      head:
+        predicate: escalated_offence
+        args: ["Var:S", "{target|snake}", "{fine|num}"]
+      body:
+        - lit: pos
+          predicate: prior_major_months_ago
+          args: ["Var:S", "Var:M"]
+        - lit: compare
+          op: "<="
+          left: "Var:M"
+          right: "{win|num}"
+
+  - id: cond_minor_community_service
+    description: Three Minor Offences trigger 20h community service
+    priority: 8
+    pattern: "Three or more Minor Offences within a single academic year shall result in mandatory community service of {DURATION:hrs}"
+    emit:
+      kind: rule
+      priority: 7
+      confidence: 0.95
+      head:
+        predicate: community_service_hours
+        args: ["Var:S", "{hrs|num}"]
+      body:
+        - lit: pos
+          predicate: minor_offences_in_year
+          args: ["Var:S", "Var:N"]
+        - lit: compare
+          op: ">="
+          left: "Var:N"
+          right: "Num:3:"
+
+  - id: cond_appeal_deadline
+    description: Appeal submission window
+    priority: 7
+    pattern: "submit a written appeal to the Disciplinary Appeals Committee within {DURATION:dur}"
+    emit:
+      kind: fact
+      confidence: 0.95
+      head:
+        predicate: appeal_deadline
+        args: ["{dur|num}"]
+
+  - id: cond_minor_appeal_bar
+    description: Minor offence appeal bar unless biometric proof
+    priority: 8
+    pattern: "No appeal is admissible for Minor Offence fines of {MONEY:fine} unless the student provides timestamped biometric gate logs"
+    emit:
+      kind: rule
+      priority: 6
+      confidence: 0.95
+      head:
+        predicate: appeal_admissible
+        args: ["Var:S", "Atom:no"]
+      body:
+        - lit: pos
+          predicate: offence_level
+          args: ["Var:S", "Atom:minor"]
+        - lit: neg
+          predicate: biometric_absence_proof
+          args: ["Var:S"]
+
+table_patterns:
+  - id: tbl_grading_scale
+    description: Course Grading Table mapping marks ranges to letter grades and grade points
+    header_keywords: ["total marks range", "letter grade", "grade points"]
+    skip_if_cell_equals:
+      "0": "Detained"
+    emit:
+      kind: rule
+      priority: 5
+      confidence: 0.98
+      head:
+        predicate: letter_grade
+        args: ["Var:S", "{col1|snake}", "{col2|num}"]
+      body:
+        - lit: pos
+          predicate: total_marks
+          args: ["Var:S", "Var:M"]
+        - lit: between
+          value: "Var:M"
+          low: "{col0|range_low}"
+          high: "{col0|range_high}"
+
+  - id: tbl_tuition_slabs
+    description: Tuition Fee Slabs Table mapping family income to waiver and net tuition
+    header_keywords: ["slab id", "annual family income", "tuition waiver", "net annual tuition fee"]
+    emit:
+      kind: fact
+      confidence: 0.98
+      head:
+        predicate: tuition_slab
+        args: ["{col0|snake}", "{col2|num}", "{col3|num}"]
+
+  - id: tbl_refund_schedule
+    description: Admission Withdrawal Refund Schedule table
+    header_keywords: ["withdrawal timing", "refund percentage", "processing deduction"]
+    emit:
+      kind: fact
+      confidence: 0.98
+      head:
+        predicate: refund_bracket
+        args: ["Str:{col0}", "{col1|num}", "{col2|num}"]
+
+  - id: tbl_offence_penalty_matrix
+    description: Disciplinary Penalty Matrix mapping offence levels to first-offence fines
+    header_keywords: ["offence level", "first offence fine", "additional consequence"]
+    emit:
+      kind: rule
+      priority: 5
+      confidence: 0.98
+      head:
+        predicate: offence_fine
+        args: ["Var:S", "{col2|num}"]
+      body:
+        - lit: pos
+          predicate: offence_level
+          args: ["Var:S", "{col0|snake}"]

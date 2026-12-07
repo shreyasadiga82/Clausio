@@ -1,0 +1,99 @@
+patterns:
+  - id: gen_definition_means
+    description: Extract term definitions of the form "'X' means Y"
+    priority: 4
+    pattern: "^'{TERM:term}' means {TERM:defn}\\.$"
+    emit:
+      kind: fact
+      confidence: 0.95
+      truth: "true"
+      head:
+        predicate: defined_term
+        args: ["{term|snake}", "Str:{defn}"]
+
+  - id: gen_notwithstanding_exception_eligibility
+    description: General exception rule triggered by "Notwithstanding Clause X ... shall be eligible"
+    priority: 8
+    pattern: "Notwithstanding {CLAUSE_REF:ref}, [a ]student whose {METRIC:metric} is {CMP:cmp} {PCT:low} and {CMP:cmp2} {PCT:high} shall be eligible to appear in [the ]{OUTCOME:target} if {TERM:cond} \\({TERM:condref}\\) is approved"
+    emit:
+      kind: rule
+      priority: 9
+      rule_kind: defeasible
+      confidence: 0.95
+      exception_of_clause: "{ref|clause_id}"
+      head:
+        predicate: exam_eligible
+        args: ["Var:S", "Atom:yes"]
+      body:
+        - lit: pos
+          predicate: student
+          args: ["Var:S"]
+        - lit: pos
+          predicate: "{metric|concept}"
+          args: ["Var:S", "Var:V"]
+        - lit: between
+          value: "Var:V"
+          low: "{low|num}"
+          high: "{high|num}"
+        - lit: pos
+          predicate: "{cond|concept}"
+          args: ["Var:S"]
+
+  - id: gen_threshold_not_eligible
+    description: General negative eligibility threshold rule
+    priority: 6
+    pattern: "student whose {METRIC:metric} [in a course ]is {CMP:cmp} {PCT:val} [at the end of the instructional period ]shall (NOT|not) be eligible to appear in [the ]{OUTCOME:target}"
+    emit:
+      kind: rule
+      priority: 5
+      rule_kind: defeasible
+      confidence: 0.95
+      head:
+        predicate: exam_eligible
+        args: ["Var:S", "Atom:no"]
+      body:
+        - lit: pos
+          predicate: student
+          args: ["Var:S"]
+        - lit: pos
+          predicate: "{metric|concept}"
+          args: ["Var:S", "Var:V"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:V"
+          right: "{val|num}"
+
+  - id: gen_strict_floor_bar
+    description: Absolute prohibition ("Under no circumstances ... strictly below X%")
+    priority: 9
+    pattern: "Under no circumstances shall a student with actual {METRIC:metric} {CMP:cmp} {PCT:val} be permitted to appear in [the ]{OUTCOME:target}"
+    emit:
+      kind: rule
+      priority: 12
+      rule_kind: strict
+      confidence: 0.97
+      head:
+        predicate: exam_eligible
+        args: ["Var:S", "Atom:no"]
+      body:
+        - lit: pos
+          predicate: student
+          args: ["Var:S"]
+        - lit: pos
+          predicate: "{metric|concept}"
+          args: ["Var:S", "Var:V"]
+        - lit: compare
+          op: "{cmp|op}"
+          left: "Var:V"
+          right: "{val|num}"
+
+  - id: gen_fee_per_course
+    description: Fee amount fact extraction ("fee of INR X per course")
+    priority: 4
+    pattern: "(inspect|re-evaluation|late registration|supplementary) {TERM:desc} (fee of|costs) {MONEY:amount}"
+    emit:
+      kind: fact
+      confidence: 0.90
+      head:
+        predicate: fee_schedule
+        args: ["{term|snake}", "{amount|num}"]
