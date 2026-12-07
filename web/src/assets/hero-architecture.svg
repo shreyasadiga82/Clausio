@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" fill="none">
+  <defs>
+    <linearGradient id="gTop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3F3F46" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#18181B" stop-opacity="0.95" />
+    </linearGradient>
+    <linearGradient id="gSide" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#27272A" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#09090B" stop-opacity="0.98" />
+    </linearGradient>
+    <linearGradient id="gLight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#71717A" stop-opacity="0.48" />
+      <stop offset="100%" stop-color="#27272A" stop-opacity="0.9" />
+    </linearGradient>
+    <linearGradient id="gGlow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5EEAD4" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#5EEAD4" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  <ellipse cx="470" cy="145" rx="220" ry="160" fill="url(#gGlow)" />
+
+  <!-- Architectural monolithic blocks -->
+  <polygon points="330,115 470,40 610,115 470,190" fill="url(#gLight)" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
+  <polygon points="330,115 470,190 470,380 330,305" fill="url(#gSide)" stroke="rgba(255,255,255,0.1)" stroke-width="1" />
+  <polygon points="470,190 610,115 610,305 470,380" fill="url(#gTop)" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
+
+  <!-- Inner stepped concrete terrace -->
+  <polygon points="210,185 320,126 430,185 320,244" fill="url(#gLight)" stroke="rgba(255,255,255,0.16)" stroke-width="1" />
+  <polygon points="210,185 320,244 320,395 210,336" fill="url(#gSide)" stroke="rgba(255,255,255,0.1)" stroke-width="1" />
+  <polygon points="320,244 430,185 430,336 320,395" fill="url(#gTop)" stroke="rgba(255,255,255,0.07)" stroke-width="1" />
+
+  <!-- Precision glass bridge beam -->
+  <polygon points="105,245 250,168 292,190 147,267" fill="url(#gLight)" stroke="rgba(94,234,212,0.28)" stroke-width="1" />
+  <polygon points="105,245 147,267 147,395 105,373" fill="url(#gSide)" stroke="rgba(255,255,255,0.09)" stroke-width="1" />
+  <polygon points="147,267 292,190 292,318 147,395" fill="url(#gTop)" stroke="rgba(255,255,255,0.07)" stroke-width="1" />
+
+  <!-- Subtle architectural grid lines -->
+  <line x1="250" y1="80" x2="620" y2="275" stroke="rgba(255,255,255,0.05)" stroke-width="1" />
+  <line x1="170" y1="150" x2="560" y2="355" stroke="rgba(255,255,255,0.04)" stroke-width="1" />
+</svg>

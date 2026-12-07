@@ -17,7 +17,7 @@ from clausio.api.schemas import (
     RuleTestResponse,
 )
 from clausio.api.state import AppState
-from clausio.extract import ExtractionReport
+from clausio.extract import ExtractedItem, ExtractionReport
 from clausio.infer import Engine
 from clausio.infer.terms import format_rt_term, to_rt_term
 from clausio.kb import (
@@ -106,6 +106,11 @@ def update_rules(payload: RulesUpdateRequest, request: Request) -> RulesUpdateRe
 
     state.sessions.clear()
     diff = prev_kb.diff(state.kb)
+    state.record_activity(
+        "rule",
+        f"Updated rules (KB v{state.kb.version}, {len(parsed_rules)} parsed)",
+        "/rules",
+    )
     return RulesUpdateResponse(
         version=state.kb.version,
         rules_count=len(state.kb.rules),
@@ -162,6 +167,71 @@ def get_extraction_reports(request: Request) -> dict[str, ExtractionReport]:
     """Return extraction reports and coverage metrics for all ingested documents."""
     state = _state(request)
     return state.extraction_reports
+
+
+@router.get("/review", response_model=list[ExtractedItem])
+def list_review_queue(request: Request) -> list[ExtractedItem]:
+    """Return all items currently in the extraction human review queue."""
+    state = _state(request)
+    return list(state.review_queue.items.values())
+
+
+@router.get("/kb/export")
+def export_kb(request: Request) -> dict[str, Any]:
+    """Export current Knowledge Base snapshot as JSON."""
+    state = _state(request)
+    return {
+        "version": state.kb.version,
+        "facts": [f.model_dump() for f in state.kb.facts.values()],
+        "rules": [r.model_dump() for r in state.kb.rules.values()],
+        "concepts": [c.model_dump() for c in state.kb.concepts.values()],
+    }
+
+
+@router.post("/kb/import")
+def import_kb(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+    """Import facts and rules JSON snapshot into the live KBStore."""
+    state = _state(request)
+    from clausio.kb import Rule
+
+    try:
+        facts = [Fact.model_validate(f) for f in payload.get("facts", [])]
+        rules = [Rule.model_validate(r) for r in payload.get("rules", [])]
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid KB JSON: {exc}") from exc
+
+    state.kb = KBStore()
+    for c in state.ontology.concepts.values():
+        state.kb.concepts[c.id] = c
+    state.kb.load_bulk(facts=facts, rules=rules, actor="kb_import")
+    state.sessions.clear()
+    state.record_activity(
+        "kb", f"Imported KB snapshot ({len(rules)} rules, {len(facts)} facts)", "/kb"
+    )
+    return {"version": state.kb.version, "rules": len(rules), "facts": len(facts)}
+
+
+@router.post("/workspace/reset")
+def reset_workspace(request: Request) -> dict[str, Any]:
+    """Reset the workspace to an empty KB and clear uploaded documents."""
+    state = _state(request)
+    state.reset_workspace()
+    return {"status": "reset", "kb_version": state.kb.version}
+
+
+@router.post("/workspace/load-samples")
+def load_sample_workspace(request: Request) -> dict[str, Any]:
+    """Load the built-in corpus documents and curated rules into the workspace."""
+    state = _state(request)
+    state.reset_workspace()
+    state._bootstrap_corpus()
+    return {
+        "status": "loaded",
+        "documents": len(state.documents),
+        "rules": len(state.kb.rules),
+        "facts": len(state.kb.facts),
+        "kb_version": state.kb.version,
+    }
 
 
 @router.post("/review/{item_id}", response_model=ReviewActionResponse)

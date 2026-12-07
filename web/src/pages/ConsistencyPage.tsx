@@ -1,88 +1,189 @@
-import { useEffect, useState } from 'react'
-import { AlertCircle, CheckCircle2, FileText, RefreshCw } from 'lucide-react'
+import { CheckCircle2, Code2, FileText, RefreshCw, ShieldAlert } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api/client'
+import type { RouteKey } from '../components/CommandPalette'
+import { ThresholdBar } from '../components/ui/DataDisplay'
+import { EmptyState, ErrorState, Skeleton } from '../components/ui/Overlays'
+import { Badge, Button, Card } from '../components/ui/Primitives'
+import { useClausio } from '../context/ClausioContext'
 import type { ConsistencyReport } from '../types/clausio'
 
-interface Props {
-  onNavigateToClause: (docId: string, clauseId: string) => void
-}
-
-const SEV_STYLE: Record<string, string> = {
-  critical: 'border-rose-500/40 bg-rose-500/10 text-rose-300',
-  high: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
-  medium: 'border-yellow-500/30 bg-yellow-500/10 text-yellow-300',
-  low: 'border-slate-700 bg-slate-900 text-slate-300',
-}
-
-export function ConsistencyPage({ onNavigateToClause }: Props) {
+export function ConsistencyPage({
+  onOpenRule,
+  onNavigate,
+}: {
+  onOpenRule: (ruleId: string) => void
+  onNavigate: (r: RouteKey) => void
+}) {
+  const { openSourceViewer, pushToast } = useClausio()
   const [report, setReport] = useState<ConsistencyReport | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
-  const load = async () => {
+  const runAudit = useCallback(async () => {
     setLoading(true)
+    setError(null)
     try {
-      setReport(await api.getConsistency())
+      const r = await api.getConsistency()
+      setReport(r)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Consistency audit failed')
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
-    void load()
-  }, [])
+    void runAudit()
+  }, [runAudit])
+
+  const counts = {
+    total: report?.issues.length ?? 0,
+    critical: report?.issues.filter((i) => i.severity === 'critical').length ?? 0,
+    high: report?.issues.filter((i) => i.severity === 'high').length ?? 0,
+    medium: report?.issues.filter((i) => i.severity === 'medium').length ?? 0,
+  }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-        <div className="flex items-center gap-3">
-          {report?.consistent ? (
-            <CheckCircle2 className="w-6 h-6 text-emerald-400" />
-          ) : (
-            <AlertCircle className="w-6 h-6 text-rose-400" />
-          )}
-          <div>
-            <h2 className="text-sm font-semibold">Knowledge Base Consistency Audit</h2>
-            <p className="text-xs text-slate-400">
-              Critical: {report?.stats.critical ?? 0} · High: {report?.stats.high ?? 0} · Medium:{' '}
-              {report?.stats.medium ?? 0} · Low: {report?.stats.low ?? 0}
-            </p>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--text-1)]">
+            Consistency Center
+          </h1>
+          <p className="text-[12px] text-[var(--text-3)]">
+            Detects contradictions, overlapping numeric thresholds, dead rules, cycles, and undefined predicates.
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> Re-scan KB
-        </button>
+        <Button variant="primary" size="sm" loading={loading} onClick={runAudit}>
+          <RefreshCw className="h-3.5 w-3.5" /> Run Analysis
+        </Button>
       </div>
 
+      {/* Severity Summary Strip */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          ['Total Issues', counts.total, 'neutral'],
+          ['Critical Contradictions', counts.critical, 'danger'],
+          ['High Overlapping', counts.high, 'warning'],
+          ['Medium / Advisory', counts.medium, 'info'],
+        ].map(([label, val, tone]) => (
+          <Card key={String(label)} className="flex items-center justify-between p-4">
+            <span className="text-[12px] text-[var(--text-2)]">{label}</span>
+            <Badge tone={tone as 'neutral' | 'danger' | 'warning' | 'info'} mono>
+              {val}
+            </Badge>
+          </Card>
+        ))}
+      </div>
+
+      {error && <ErrorState message={error} onRetry={runAudit} />}
+      {loading && !report && <Skeleton className="h-48" />}
+
+      {report && report.issues.length === 0 && (
+        <EmptyState
+          icon={<CheckCircle2 className="h-5 w-5 text-[var(--success)]" />}
+          title="No consistency issues detected"
+          description="All active rules and facts passed contradiction, cycle, and threshold-overlap checks."
+        />
+      )}
+
       <div className="space-y-3">
-        {report?.issues.map((iss, idx) => (
-          <div key={idx} className={`rounded-xl border p-4 space-y-2 ${SEV_STYLE[iss.severity] ?? SEV_STYLE.low}`}>
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold uppercase tracking-wider">
-                {iss.severity} · {iss.category}
-              </span>
-              <span className="font-mono">{iss.rule_ids.join(', ')}</span>
-            </div>
-            <p className="text-sm text-slate-100">{iss.message}</p>
-            {iss.sources.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {iss.sources.map((s, si) => (
-                  <button
-                    key={si}
-                    type="button"
-                    onClick={() => s.doc_id && s.clause_id && onNavigateToClause(s.doc_id, s.clause_id)}
-                    className="inline-flex items-center gap-1 rounded bg-slate-950/70 px-2 py-1 text-xs text-indigo-300 hover:bg-indigo-500/20"
+        {report?.issues.map((issue, idx) => (
+          <Card key={`${issue.category}-${idx}`} className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldAlert
+                  className={`h-4 w-4 ${
+                    issue.severity === 'critical'
+                      ? 'text-[var(--danger)]'
+                      : 'text-[var(--warning)]'
+                  }`}
+                />
+                <span className="text-[14px] font-semibold text-[var(--text-1)]">
+                  {issue.category.replace(/_/g, ' ')}
+                </span>
+                <Badge
+                  tone={
+                    issue.severity === 'critical'
+                      ? 'danger'
+                      : issue.severity === 'high'
+                        ? 'warning'
+                        : 'info'
+                  }
+                  mono
+                >
+                  {issue.severity}
+                </Badge>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {issue.rule_ids[0] && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      onOpenRule(issue.rule_ids[0])
+                      onNavigate('rules')
+                    }}
                   >
-                    <FileText className="w-3 h-3" />
-                    {api.formatCitationLabel(s)}
+                    <Code2 className="h-3.5 w-3.5" /> Edit in Rule Studio
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    pushToast({
+                      title: 'Resolution guide',
+                      description: 'Use priority= or exception_of= in Rule Studio to declare explicit precedence.',
+                      variant: 'info',
+                    })
+                  }
+                >
+                  Mark Exception
+                </Button>
+              </div>
+            </div>
+
+            <p className="text-[13px] text-[var(--text-2)]">{issue.message}</p>
+
+            {/* Mini threshold overlap timeline if numeric comparison mentioned */}
+            {(issue.category.includes('overlap') || issue.message.includes('>=')) && (
+              <ThresholdBar
+                domainMin={0}
+                domainMax={100}
+                feasibleMin={50}
+                feasibleMax={85}
+                unit=""
+                label="Overlapping rule trigger domain"
+              />
+            )}
+
+            {/* Side-by-side conflicting clauses */}
+            {issue.sources.length > 0 && (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {issue.sources.map((src, sIdx) => (
+                  <button
+                    key={sIdx}
+                    type="button"
+                    onClick={() => openSourceViewer(src)}
+                    className="rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-left hover:border-[var(--accent)] cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between font-mono text-[11px] text-[var(--accent)]">
+                      <span className="inline-flex items-center gap-1">
+                        <FileText className="h-3 w-3" /> {src.doc_id} · Cl. {src.clause_id}
+                      </span>
+                      <span>p.{src.page}</span>
+                    </div>
+                    <p className="mt-1.5 text-[12px] text-[var(--text-2)]">
+                      {src.span_text || 'Click to open source document clause'}
+                    </p>
                   </button>
                 ))}
               </div>
             )}
-          </div>
+          </Card>
         ))}
       </div>
     </div>

@@ -146,9 +146,19 @@ def test_api_full_endpoint_surface(tmp_path: Path) -> None:
     # 6. Extraction report & Review queue
     ext = client.get("/extraction/report").json()
     first_item_id = ext["academic_regulations"]["items"][0]["id"]
+    rev_q = client.get("/review")
+    assert rev_q.status_code == 200 and len(rev_q.json()) >= 1
     rev = client.post(f"/review/{first_item_id}", json={"action": "accept"})
     assert rev.status_code == 200
     assert rev.json()["item"]["status"] == "accepted"
+
+    # 6b. Activity, KB export, Report pack zip
+    act = client.get("/activity")
+    assert act.status_code == 200 and len(act.json()) >= 1
+    exp_kb = client.get("/kb/export")
+    assert exp_kb.status_code == 200 and len(exp_kb.json()["rules"]) >= 25
+    zip_res = client.get("/eval/report-pack.zip")
+    assert zip_res.status_code == 200 and zip_res.headers["content-type"] == "application/zip"
 
     # 7. Settings & Eval
     st_get = client.get("/settings").json()
@@ -159,6 +169,13 @@ def test_api_full_endpoint_surface(tmp_path: Path) -> None:
     ev = client.post("/eval/run").json()
     assert ev["total_questions"] >= 120
     assert ev["llm_enabled"] is False
+    assert len(ev.get("history", [])) >= 1
+
+    # 8. Workspace reset & reload samples
+    rst = client.post("/workspace/reset")
+    assert rst.status_code == 200 and len(client.get("/documents").json()) == 0
+    reloaded = client.post("/workspace/load-samples")
+    assert reloaded.status_code == 200 and reloaded.json()["documents"] == 3
 
 
 def test_cli_extract_ask_explain_and_eval() -> None:

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import io
 import json
 import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Request
+from fastapi.responses import StreamingResponse
 
 from clausio.answer import compose_answer
 from clausio.api.schemas import AppSettings
@@ -107,17 +110,46 @@ def run_lightweight_gold_eval(state: AppState) -> dict[str, Any]:
         for cat, b in sorted(by_cat.items())
     ]
 
-    result = {
+    saved_payload: dict[str, Any] = {}
+    saved_path = Path(ROOT / "eval" / "reports" / "results.json")
+    if saved_path.is_file():
+        saved_payload = json.loads(saved_path.read_text(encoding="utf-8"))
+
+    result: dict[str, Any] = {
         "total_questions": total,
         "overall_accuracy": round(passed / max(1, total), 4),
         "abstention_rate_on_unanswerable": round(abstain_ok / max(1, abstain_tot), 4),
         "mean_latency_ms": round(sum(latencies) / max(1, len(latencies)), 2),
         "categories": summary_cats,
         "failures": failures[:50],
+        "ablation": saved_payload.get("ablation", []),
+        "scalability": saved_payload.get("scalability", []),
         "llm_enabled": False,
     }
+    state.eval_history.append(
+        {
+            "run": len(state.eval_history) + 1,
+            "timestamp": time.time(),
+            "overall_accuracy": result["overall_accuracy"],
+            "abstention_rate": result["abstention_rate_on_unanswerable"],
+            "mean_latency_ms": result["mean_latency_ms"],
+        }
+    )
+    result["history"] = state.eval_history[-10:]
     state.eval_results = result
+    state.record_activity(
+        "eval",
+        f"Evaluation completed ({round(result['overall_accuracy'] * 100, 1)}% overall)",
+        "/eval",
+    )
     return result
+
+
+@router.get("/activity")
+def get_activity(request: Request) -> list[dict[str, Any]]:
+    """Return recent real workspace events (most recent first)."""
+    state = _state(request)
+    return list(reversed(state.activity[-25:]))
 
 
 @router.get("/eval/results")
@@ -125,11 +157,39 @@ def get_eval_results(request: Request) -> dict[str, Any]:
     """Return latest cached evaluation metrics (or saved eval/reports/results.json if available)."""
     state = _state(request)
     if state.eval_results:
-        return state.eval_results
+        return {**state.eval_results, "history": state.eval_history[-10:]}
     saved = Path(ROOT / "eval" / "reports" / "results.json")
     if saved.is_file():
-        return json.loads(saved.read_text(encoding="utf-8"))  # type: ignore[no-any-return]
+        data: dict[str, Any] = json.loads(saved.read_text(encoding="utf-8"))
+        data["history"] = state.eval_history[-10:]
+        return data
     return run_lightweight_gold_eval(state)
+
+
+@router.get("/eval/report-pack.zip")
+def download_report_pack() -> StreamingResponse:
+    """Download evaluation CSV, JSON, LaTeX tables, failures.md, and 300-dpi PNG charts as a ZIP."""
+    rep_dir = ROOT / "eval" / "reports"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for fname in (
+            "results.csv",
+            "results.json",
+            "tables.tex",
+            "failures.md",
+            "accuracy_by_category.png",
+            "ablation_bars.png",
+            "latency_vs_kb_size.png",
+        ):
+            fp = rep_dir / fname
+            if fp.is_file():
+                zf.write(fp, arcname=fname)
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="clausio_eval_report_pack.zip"'},
+    )
 
 
 @router.post("/eval/run")

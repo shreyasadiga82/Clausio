@@ -263,8 +263,40 @@ export interface EvalResults {
     expected_verdict: string
     actual_verdict: string
     actual_answer: string
+    reason?: string
+  }[]
+  ablation?: {
+    code: string
+    short: string
+    label: string
+    accuracy: number
+    delta: number
+    wrong_confident_rate: number
+    mean_latency_ms: number
+  }[]
+  scalability?: {
+    rules: number
+    build_ms: number
+    query_ms: number
+    peak_mb: number
+  }[]
+  history?: {
+    run: number
+    timestamp: number
+    overall_accuracy: number
+    abstention_rate: number
+    mean_latency_ms: number
   }[]
   llm_enabled: boolean
+}
+
+export interface ActivityEvent {
+  id: string
+  kind: string
+  summary: string
+  route: string
+  doc_id?: string | null
+  timestamp: number
 }
 
 export interface AppSettings {

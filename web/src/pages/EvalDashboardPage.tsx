@@ -1,111 +1,304 @@
-import { useEffect, useState } from 'react'
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
-import { Play } from 'lucide-react'
+import { BarChart3, Download, Play } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip as ReTooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
 import { api } from '../api/client'
-import type { EvalResults } from '../types/clausio'
+import { DataTable, type ColumnDef } from '../components/ui/DataDisplay'
+import { ErrorState, Skeleton } from '../components/ui/Overlays'
+import { Badge, Button, Card, MetricCard, Select } from '../components/ui/Primitives'
+import { useClausio } from '../context/ClausioContext'
 
 export function EvalDashboardPage() {
-  const [data, setData] = useState<EvalResults | null>(null)
+  const { evalResults, refreshWorkspace, pushToast } = useClausio()
   const [running, setRunning] = useState(false)
+  const [progress, setProgress] = useState(0)
+  const [catFilter, setCatFilter] = useState('all')
+  const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    void api.getEvalResults().then(setData)
-  }, [])
-
-  const runNow = async () => {
+  const handleRunEval = async () => {
     setRunning(true)
+    setError(null)
+    setProgress(25)
+    const timer = window.setInterval(() => {
+      setProgress((p) => (p < 85 ? p + 12 : p))
+    }, 350)
     try {
-      setData(await api.runEval())
+      await api.runEval()
+      await refreshWorkspace()
+      setProgress(100)
+      pushToast({ title: 'Evaluation completed (LLM disabled)', variant: 'success' })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Evaluation run failed')
     } finally {
+      window.clearInterval(timer)
       setRunning(false)
     }
   }
 
-  const chartData =
-    data?.categories.map((c) => ({
-      name: c.category,
-      accuracyPct: Math.round(c.accuracy * 100),
-      latencyMs: c.mean_latency_ms,
-    })) ?? []
+  const catChart = useMemo(
+    () =>
+      (evalResults?.categories || []).map((c) => ({
+        category: c.category,
+        accuracy: Math.round(c.accuracy * 1000) / 10,
+        latency: c.mean_latency_ms,
+      })),
+    [evalResults],
+  )
+
+  const ablationChart = useMemo(
+    () =>
+      (evalResults?.ablation || []).map((a) => ({
+        variant: a.code,
+        label: a.short,
+        accuracy: Math.round(a.accuracy * 1000) / 10,
+      })),
+    [evalResults],
+  )
+
+  const scalabilityChart = useMemo(
+    () =>
+      (evalResults?.scalability || []).map((s) => ({
+        rules: `${s.rules.toLocaleString()}`,
+        query_ms: s.query_ms,
+        build_ms: s.build_ms,
+      })),
+    [evalResults],
+  )
+
+  const failures = useMemo(() => {
+    const raw = evalResults?.failures || []
+    if (catFilter === 'all') return raw
+    return raw.filter((f) => f.category === catFilter)
+  }, [evalResults, catFilter])
+
+  const catOptions = [
+    { value: 'all', label: `All categories (${evalResults?.failures.length ?? 0} failures)` },
+    ...(evalResults?.categories || []).map((c) => ({
+      value: c.category,
+      label: c.category,
+    })),
+  ]
+
+  type FailureRow = NonNullable<typeof evalResults>['failures'][number]
+  const columns: ColumnDef<FailureRow>[] = [
+    {
+      key: 'id',
+      header: 'ID',
+      sortValue: (r) => r.id,
+      render: (r) => <span className="font-mono text-[12px] text-[var(--accent)]">{r.id}</span>,
+    },
+    {
+      key: 'category',
+      header: 'Category',
+      sortValue: (r) => r.category,
+      render: (r) => <Badge tone="neutral" mono>{r.category}</Badge>,
+    },
+    {
+      key: 'question',
+      header: 'Question',
+      render: (r) => <span className="text-[12px] text-[var(--text-1)]">{r.question}</span>,
+    },
+    {
+      key: 'actual',
+      header: 'Root Cause / Actual',
+      render: (r) => (
+        <span className="font-mono text-[11px] text-[var(--warning)]">
+          {r.reason || `${r.actual_verdict || ''}: ${r.actual_answer || ''}`}
+        </span>
+      ),
+    },
+  ]
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold">Evaluation Dashboard (Core Pipeline, LLM Disabled)</h2>
-          <p className="text-xs text-slate-400">
-            Deterministic benchmark across all 126 gold questions and 12 reasoning categories
+          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--text-1)]">
+            Evaluation Dashboard
+          </h1>
+          <p className="text-[12px] text-[var(--text-3)]">
+            Deterministic gold benchmark, ablation study, scalability curve, and failure explorer (LLM: OFF).
           </p>
         </div>
-        <button
-          type="button"
-          disabled={running}
-          onClick={() => void runNow()}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-        >
-          <Play className="w-3.5 h-3.5" /> {running ? 'Running...' : 'Run Evaluation'}
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={api.reportPackUrl}
+            download="clausio_eval_report_pack.zip"
+            className="inline-flex h-9 items-center gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] px-3.5 text-[13px] font-medium text-[var(--text-1)] hover:border-[var(--border-strong)]"
+          >
+            <Download className="h-3.5 w-3.5" /> Download Report Pack
+          </a>
+          <Button variant="primary" loading={running} onClick={handleRunEval}>
+            <Play className="h-3.5 w-3.5" /> Run Evaluation
+          </Button>
+        </div>
       </div>
 
-      {data && (
+      {running && (
+        <div className="surface-card p-3">
+          <div className="mb-1 flex justify-between font-mono text-[11px] text-[var(--text-2)]">
+            <span>Evaluating 126 gold questions without LLM...</span>
+            <span>{progress}%</span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-[var(--surface-3)]">
+            <div className="h-full bg-[var(--accent)] transition-all duration-300" style={{ width: `${progress}%` }} />
+          </div>
+        </div>
+      )}
+
+      {error && <ErrorState message={error} onRetry={handleRunEval} />}
+
+      {!evalResults ? (
+        <Skeleton className="h-64" />
+      ) : (
         <>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-              <div className="text-xs text-slate-400">Gold Questions</div>
-              <div className="mt-1 text-2xl font-bold text-white">{data.total_questions}</div>
-            </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-              <div className="text-xs text-slate-400">Overall Accuracy</div>
-              <div className="mt-1 text-2xl font-bold text-emerald-400">
-                {(data.overall_accuracy * 100).toFixed(1)}%
-              </div>
-            </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-              <div className="text-xs text-slate-400">Unanswerable Abstention</div>
-              <div className="mt-1 text-2xl font-bold text-indigo-400">
-                {(data.abstention_rate_on_unanswerable * 100).toFixed(1)}%
-              </div>
-            </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-              <div className="text-xs text-slate-400">Mean Latency</div>
-              <div className="mt-1 text-2xl font-bold text-sky-400">{data.mean_latency_ms} ms</div>
-            </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <MetricCard
+              label="Overall Gold Accuracy"
+              value={evalResults.overall_accuracy * 100}
+              decimals={1}
+              suffix="%"
+              icon={<BarChart3 className="h-4 w-4" />}
+              dotTone="success"
+            />
+            <MetricCard
+              label="Abstention Recall"
+              value={evalResults.abstention_rate_on_unanswerable * 100}
+              decimals={1}
+              suffix="%"
+              icon={<BarChart3 className="h-4 w-4" />}
+              dotTone="accent"
+            />
+            <MetricCard
+              label="Mean Query Latency"
+              value={evalResults.mean_latency_ms}
+              decimals={1}
+              suffix=" ms"
+              icon={<BarChart3 className="h-4 w-4" />}
+              dotTone="info"
+            />
+            <MetricCard
+              label="Evaluated Gold Questions"
+              value={evalResults.total_questions}
+              icon={<BarChart3 className="h-4 w-4" />}
+              dotTone="success"
+              sublabel="LLM disabled"
+            />
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 h-72">
-            <h3 className="text-xs font-semibold text-slate-300 mb-2">Accuracy (%) by Category</h3>
-            <ResponsiveContainer width="100%" height="90%">
-              <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                <XAxis dataKey="name" tick={{ fill: '#94a3b8', fontSize: 10 }} angle={-20} textAnchor="end" height={55} />
-                <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} domain={[0, 100]} />
-                <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#fff' }} />
-                <Bar dataKey="accuracyPct" fill="#10b981" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+          {/* Category + Ablation Charts */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <Card>
+              <h2 className="mb-3 text-[14px] font-semibold">Accuracy by Question Category (%)</h2>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={catChart} margin={{ top: 8, right: 8, left: -16, bottom: 28 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                    <XAxis
+                      dataKey="category"
+                      angle={-25}
+                      textAnchor="end"
+                      interval={0}
+                      height={54}
+                      tick={{ fill: 'var(--text-3)', fontSize: 10 }}
+                    />
+                    <YAxis domain={[0, 100]} tick={{ fill: 'var(--text-3)', fontSize: 11 }} />
+                    <ReTooltip
+                      contentStyle={{
+                        backgroundColor: 'var(--surface-2)',
+                        border: '1px solid var(--border-strong)',
+                        borderRadius: '10px',
+                        fontSize: '12px',
+                      }}
+                    />
+                    <Bar dataKey="accuracy" fill="var(--accent)" radius={[5, 5, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+
+            <Card>
+              <h2 className="mb-3 text-[14px] font-semibold">Component Ablation Comparison (%)</h2>
+              <div className="h-64">
+                {ablationChart.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={ablationChart} margin={{ top: 8, right: 8, left: -16, bottom: 20 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                      <XAxis dataKey="label" tick={{ fill: 'var(--text-3)', fontSize: 10 }} interval={0} angle={-15} textAnchor="end" height={45} />
+                      <YAxis domain={[0, 100]} tick={{ fill: 'var(--text-3)', fontSize: 11 }} />
+                      <ReTooltip
+                        contentStyle={{
+                          backgroundColor: 'var(--surface-2)',
+                          border: '1px solid var(--border-strong)',
+                          borderRadius: '10px',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Bar dataKey="accuracy" fill="var(--info)" radius={[5, 5, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex h-full items-center justify-center text-[12px] text-[var(--text-3)]">
+                    Run `python -m eval.run_eval` to populate full ablation comparison rows.
+                  </div>
+                )}
+              </div>
+            </Card>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-slate-950 text-slate-300">
-                <tr>
-                  <th className="px-4 py-2.5">Category</th>
-                  <th className="px-4 py-2.5">Passed / Total</th>
-                  <th className="px-4 py-2.5">Accuracy</th>
-                  <th className="px-4 py-2.5">Mean Latency</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.categories.map((c) => (
-                  <tr key={c.category} className="border-t border-slate-800">
-                    <td className="px-4 py-2 font-mono text-indigo-300">{c.category}</td>
-                    <td className="px-4 py-2">{c.passed} / {c.total}</td>
-                    <td className="px-4 py-2">{(c.accuracy * 100).toFixed(1)}%</td>
-                    <td className="px-4 py-2">{c.mean_latency_ms} ms</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          {/* Scalability + Failure Explorer */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <Card className="lg:col-span-5">
+              <h2 className="mb-3 text-[14px] font-semibold">Warm Query Latency vs KB Size (ms)</h2>
+              <div className="h-56">
+                {scalabilityChart.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={scalabilityChart}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                      <XAxis dataKey="rules" tick={{ fill: 'var(--text-3)', fontSize: 11 }} />
+                      <YAxis tick={{ fill: 'var(--text-3)', fontSize: 11 }} />
+                      <ReTooltip
+                        contentStyle={{
+                          backgroundColor: 'var(--surface-2)',
+                          border: '1px solid var(--border-strong)',
+                          borderRadius: '10px',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Line type="monotone" dataKey="query_ms" stroke="var(--success)" strokeWidth={2} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex h-full items-center justify-center text-[12px] text-[var(--text-3)]">
+                    Run `python -m eval.run_eval` to view 100..100k rule scalability data.
+                  </div>
+                )}
+              </div>
+            </Card>
+
+            <Card className="space-y-3 lg:col-span-7">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-[14px] font-semibold">Failure Explorer</h2>
+                <Select value={catFilter} onValueChange={setCatFilter} options={catOptions} />
+              </div>
+              <DataTable
+                rows={failures}
+                columns={columns}
+                rowKey={(r, i) => `${r.id}-${i}`}
+                height={230}
+                emptyLabel="Zero failures recorded for the selected category."
+              />
+            </Card>
           </div>
         </>
       )}

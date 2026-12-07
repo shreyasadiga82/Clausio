@@ -1,185 +1,384 @@
-import { useEffect, useState } from 'react'
-import { Check, Play, Save, X } from 'lucide-react'
+import { Check, Edit3, Play, Save, X } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api/client'
-import type { ExtractedItem, KBChangeEntry } from '../types/clausio'
+import { ProofTreeView } from '../components/ProofTreeView'
+import { CodeEditor } from '../components/ui/CodeEditor'
+import { DiffView } from '../components/ui/DataDisplay'
+import { ErrorState, Skeleton } from '../components/ui/Overlays'
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Textarea,
+} from '../components/ui/Primitives'
+import { useClausio } from '../context/ClausioContext'
+import type { ExtractedItem, ProofNode, Rule } from '../types/clausio'
 
-export function RuleStudioPage() {
+export function RuleStudioPage({ initialRuleId }: { initialRuleId?: string | null }) {
+  const { kb, openSourceViewer, pushToast, refreshWorkspace } = useClausio()
   const [dslText, setDslText] = useState('')
-  const [kbVersion, setKbVersion] = useState(0)
-  const [saveMsg, setSaveMsg] = useState('')
-  const [testGoal, setTestGoal] = useState('?- exam_eligible(me, X).')
-  const [testFacts, setTestFacts] = useState('student(me)\nattendance(me, 72)')
-  const [testOutput, setTestOutput] = useState('')
+  const [rules, setRules] = useState<Rule[]>([])
+  const [selectedRuleId, setSelectedRuleId] = useState<string | null>(initialRuleId || null)
+  const [saving, setSaving] = useState(false)
+  const [dslError, setDslError] = useState<string | null>(null)
+  const [diff, setDiff] = useState<{ added?: string[]; removed?: string[]; modified?: { id: string }[] } | null>(null)
+
+  // Rule Tester state
+  const [testGoal, setTestGoal] = useState('?- exam_eligible(me, Out).')
+  const [testFacts, setTestFacts] = useState('student(me)\nattendance(me, 72)\nmedical_leave_approved(me)')
+  const [testOut, setTestOut] = useState<{
+    valid_syntax: boolean
+    error?: string
+    answer?: string
+    solutions: Record<string, string>[]
+    proofs?: ProofNode[]
+  } | null>(null)
+
+  // Review Queue state
   const [reviewItems, setReviewItems] = useState<ExtractedItem[]>([])
-  const [history, setHistory] = useState<KBChangeEntry[]>([])
+  const [reviewIdx, setReviewIdx] = useState(0)
+  const [editDsl, setEditDsl] = useState('')
+  const [editingReview, setEditingReview] = useState(false)
 
-  const loadAll = async () => {
-    const [rulesRes, kbRes, extRes] = await Promise.all([
-      api.getRules(),
-      api.getKB(),
-      api.getExtractionReport(),
-    ])
-    setDslText(rulesRes.dsl_text)
-    setKbVersion(rulesRes.version)
-    setHistory(kbRes.history.slice(-15).reverse())
-    const allItems: ExtractedItem[] = []
-    for (const rep of Object.values(extRes)) {
-      allItems.push(...rep.items)
+  const loadStudio = useCallback(async () => {
+    try {
+      const [rData, qData] = await Promise.all([api.getRules(), api.getReviewQueue()])
+      setRules(rData.rules)
+      setDslText(rData.dsl_text)
+      setReviewItems(qData)
+    } catch (e) {
+      setDslError(e instanceof Error ? e.message : 'Failed to load rules')
     }
-    setReviewItems(allItems.slice(0, 40))
-  }
-
-  useEffect(() => {
-    void loadAll()
   }, [])
 
-  const handleSave = async () => {
-    setSaveMsg('')
+  useEffect(() => {
+    void loadStudio()
+  }, [loadStudio])
+
+  const predicates = Array.from(
+    new Set((kb?.concepts || []).map((c) => c.predicate || c.id)),
+  )
+
+  const handleSaveRules = async () => {
+    setSaving(true)
+    setDslError(null)
     try {
-      const res = await api.updateRules(dslText, false)
-      setKbVersion(res.version)
-      setSaveMsg(`Saved v${res.version} (${res.rules_count} rules). Validation passed.`)
-      await loadAll()
-    } catch (err) {
-      setSaveMsg(`Validation/Syntax error: ${(err as Error).message}`)
+      const res = await api.updateRules(dslText, true)
+      setDiff(res.diff as { added?: string[]; removed?: string[]; modified?: { id: string }[] })
+      await refreshWorkspace()
+      pushToast({ title: `Saved ${res.rules_count} rules (KB v${res.version})`, variant: 'success' })
+    } catch (e) {
+      setDslError(e instanceof Error ? e.message : 'Syntax or validation error')
+    } finally {
+      setSaving(false)
     }
   }
 
-  const handleTest = async () => {
+  const handleTestRules = async () => {
+    setDslError(null)
     try {
       const factsList = testFacts
         .split('\n')
         .map((s) => s.trim())
         .filter(Boolean)
       const res = await api.testRule(dslText, testGoal, factsList)
-      if (!res.valid_syntax) {
-        setTestOutput(`Error: ${res.error}`)
-      } else {
-        setTestOutput(`Answer: ${res.answer}\nSolutions: ${JSON.stringify(res.solutions)}`)
-      }
-    } catch (err) {
-      setTestOutput(`Error: ${(err as Error).message}`)
+      setTestOut(res)
+      if (!res.valid_syntax && res.error) setDslError(res.error)
+    } catch (e) {
+      setDslError(e instanceof Error ? e.message : 'Rule test error')
     }
   }
 
-  const handleReview = async (id: string, action: 'accept' | 'reject') => {
-    await api.reviewItem(id, action)
-    await loadAll()
-  }
+  const currentReview = reviewItems[reviewIdx] || null
+
+  const handleReviewAction = useCallback(
+    async (action: 'accept' | 'reject' | 'edit') => {
+      if (!currentReview) return
+      try {
+        await api.reviewItem(
+          currentReview.id,
+          action,
+          action === 'edit' ? editDsl : undefined,
+        )
+        setEditingReview(false)
+        setReviewItems((prev) =>
+          prev.map((it) =>
+            it.id === currentReview.id
+              ? { ...it, status: action === 'accept' ? 'accepted' : action === 'reject' ? 'rejected' : 'edited' }
+              : it,
+          ),
+        )
+        await refreshWorkspace()
+        pushToast({ title: `Review item ${action}ed`, variant: 'success' })
+      } catch (e) {
+        pushToast({
+          title: 'Review action failed',
+          description: e instanceof Error ? e.message : 'Unknown error',
+          variant: 'danger',
+        })
+      }
+    },
+    [currentReview, editDsl, pushToast, refreshWorkspace],
+  )
+
+  // Keyboard shortcuts for Review Queue: A, E, R, J, K
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.closest('.cm-editor'))) {
+        return
+      }
+      const k = e.key.toLowerCase()
+      if (k === 'j') setReviewIdx((i) => Math.min(Math.max(0, reviewItems.length - 1), i + 1))
+      if (k === 'k') setReviewIdx((i) => Math.max(0, i - 1))
+      if (k === 'a') void handleReviewAction('accept')
+      if (k === 'r') void handleReviewAction('reject')
+      if (k === 'e') setEditingReview(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [reviewItems.length, handleReviewAction])
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <section className="lg:col-span-2 rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold">Rule DSL Editor (KB v{kbVersion})</h2>
-              <p className="text-xs text-slate-400">Edit defeasible/strict rules with live static validation</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleSave()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
-            >
-              <Save className="w-3.5 h-3.5" /> Validate & Save
-            </button>
-          </div>
-          <textarea
-            aria-label="Rule DSL Editor"
-            value={dslText}
-            onChange={(e) => setDslText(e.target.value)}
-            rows={16}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-emerald-200 focus:outline-none focus:border-indigo-500"
-          />
-          {saveMsg && <p className="text-xs text-amber-300">{saveMsg}</p>}
-        </section>
-
-        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-          <h2 className="text-sm font-semibold">Test-a-Rule Sandbox</h2>
-          <label className="block text-xs text-slate-400">
-            Goal Query
-            <input
-              type="text"
-              value={testGoal}
-              onChange={(e) => setTestGoal(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white"
-            />
-          </label>
-          <label className="block text-xs text-slate-400">
-            Test Facts (one per line)
-            <textarea
-              rows={4}
-              value={testFacts}
-              onChange={(e) => setTestFacts(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 font-mono text-xs text-white"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={() => void handleTest()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
-          >
-            <Play className="w-3.5 h-3.5" /> Run Test Query
-          </button>
-          {testOutput && (
-            <pre className="rounded-lg bg-slate-950 border border-slate-800 p-2.5 text-xs font-mono text-sky-300 whitespace-pre-wrap">
-              {testOutput}
-            </pre>
-          )}
-        </section>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--text-1)]">
+            Rule Studio
+          </h1>
+          <p className="text-[12px] text-[var(--text-3)]">
+            Edit Clausio Rule DSL with syntax highlighting, live validation, dry-run testing, review queue, and KB diff.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" onClick={handleTestRules}>
+            <Play className="h-3.5 w-3.5" /> Test DSL
+          </Button>
+          <Button variant="primary" loading={saving} onClick={handleSaveRules}>
+            <Save className="h-3.5 w-3.5" /> Validate &amp; Apply
+          </Button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3 max-h-[340px] overflow-y-auto">
-          <h2 className="text-sm font-semibold">Extraction Review Queue ({reviewItems.length})</h2>
-          <div className="space-y-2">
-            {reviewItems.map((it) => (
-              <div
-                key={it.id}
-                className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs"
-              >
-                <div className="min-w-0">
-                  <div className="font-mono text-indigo-300 truncate">
-                    {it.id} ({it.status})
+      {dslError && <ErrorState title="Rule DSL / Validation Error" message={dslError} />}
+
+      <Tabs defaultValue="editor">
+        <TabsList>
+          <TabsTrigger value="editor">Editor &amp; Tester ({rules.length} rules)</TabsTrigger>
+          <TabsTrigger value="review">Review Queue ({reviewItems.length})</TabsTrigger>
+          <TabsTrigger value="diff">KB Version Diff</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="editor" className="mt-4">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+            {/* Pane 1: Rule List */}
+            <Card className="h-[520px] overflow-y-auto p-3 lg:col-span-3">
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-3)]">
+                Rules
+              </div>
+              <div className="space-y-1">
+                {rules.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedRuleId(r.id)
+                      setTestGoal(`?- ${r.head.predicate}(me, Out).`)
+                    }}
+                    className={`w-full rounded-[8px] px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                      selectedRuleId === r.id
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'hover:bg-[var(--surface-2)] text-[var(--text-1)]'
+                    }`}
+                  >
+                    <div className="truncate font-mono text-[12px] font-medium">{r.id}</div>
+                    <div className="truncate text-[11px] text-[var(--text-3)]">
+                      {r.head.predicate} · p{r.priority} · Cl. {r.source?.clause_id || '?'}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </Card>
+
+            {/* Pane 2: CodeMirror 6 DSL Editor */}
+            <div className="lg:col-span-5">
+              {dslText ? (
+                <CodeEditor
+                  value={dslText}
+                  onChange={setDslText}
+                  predicates={predicates}
+                  height="520px"
+                />
+              ) : (
+                <Skeleton className="h-[520px]" />
+              )}
+            </div>
+
+            {/* Pane 3: Test This Rule */}
+            <Card className="flex h-[520px] flex-col gap-3 overflow-y-auto p-4 lg:col-span-4">
+              <div className="text-[13px] font-semibold text-[var(--text-1)]">Test Rule Snippet</div>
+              <div>
+                <label className="text-[11px] text-[var(--text-3)]">Goal Query</label>
+                <Input
+                  value={testGoal}
+                  onChange={(e) => setTestGoal(e.target.value)}
+                  className="mt-1 font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-[var(--text-3)]">Test Facts (one per line)</label>
+                <Textarea
+                  rows={4}
+                  value={testFacts}
+                  onChange={(e) => setTestFacts(e.target.value)}
+                  className="mt-1 font-mono"
+                />
+              </div>
+              <Button variant="primary" size="sm" onClick={handleTestRules}>
+                <Play className="h-3.5 w-3.5" /> Run Test Query
+              </Button>
+
+              {testOut && (
+                <div className="space-y-2 border-t border-[var(--border)] pt-3">
+                  <div className="flex items-center gap-2">
+                    <Badge tone={testOut.answer === 'true' ? 'success' : 'warning'} mono>
+                      answer: {testOut.answer || 'error'}
+                    </Badge>
                   </div>
-                  <div className="text-slate-400 truncate">
-                    Clause {it.clause_id} · Pattern {it.pattern_id} · conf {it.confidence}
-                  </div>
+                  {testOut.solutions?.length > 0 && (
+                    <pre className="rounded-[8px] bg-[var(--surface-2)] p-2 font-mono text-[11px] text-[var(--accent)]">
+                      {JSON.stringify(testOut.solutions)}
+                    </pre>
+                  )}
+                  {testOut.proofs && <ProofTreeView proofs={testOut.proofs} />}
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    aria-label={`Accept ${it.id}`}
-                    onClick={() => void handleReview(it.id, 'accept')}
-                    className="rounded bg-emerald-600/20 p-1.5 text-emerald-300 hover:bg-emerald-600/40"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Reject ${it.id}`}
-                    onClick={() => void handleReview(it.id, 'reject')}
-                    className="rounded bg-rose-600/20 p-1.5 text-rose-300 hover:bg-rose-600/40"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+              )}
+            </Card>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="review" className="mt-4">
+          {currentReview ? (
+            <Card className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Badge tone="accent" mono>
+                    Item {reviewIdx + 1} / {reviewItems.length}
+                  </Badge>
+                  <Badge tone="neutral" mono>
+                    status: {currentReview.status}
+                  </Badge>
+                  <Badge tone="info" mono>
+                    pattern: {currentReview.pattern_id}
+                  </Badge>
+                </div>
+                <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--text-3)]">
+                  <span>Shortcuts: A Accept · E Edit · R Reject · J/K Next/Prev</span>
                 </div>
               </div>
-            ))}
-          </div>
-        </section>
 
-        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-2 max-h-[340px] overflow-y-auto">
-          <h2 className="text-sm font-semibold">KB Version History</h2>
-          {history.map((h) => (
-            <div key={`${h.version}-${h.item_id}`} className="rounded border border-slate-800 bg-slate-950/50 px-3 py-1.5 text-xs">
-              <span className="font-mono text-emerald-400">v{h.version}</span> ·{' '}
-              <span className="text-slate-300">{h.action}</span> ·{' '}
-              <span className="text-slate-400">{h.summary}</span>
-            </div>
-          ))}
-        </section>
-      </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="font-mono text-[12px] text-[var(--accent)]">
+                      Clause {currentReview.clause_id}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const src = currentReview.rule?.source || currentReview.fact?.source
+                        if (src) openSourceViewer(src)
+                      }}
+                      className="text-[12px] text-[var(--text-2)] hover:text-[var(--accent)] cursor-pointer"
+                    >
+                      Open in Document →
+                    </button>
+                  </div>
+                  <p className="text-[13px] leading-relaxed text-[var(--text-1)]">
+                    {(currentReview.rule?.source || currentReview.fact?.source)?.span_text || 'Source span captured from extraction report.'}
+                  </p>
+                </div>
+
+                <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-4">
+                  <div className="mb-2 text-[12px] font-medium text-[var(--text-2)]">
+                    Extracted {currentReview.item_type.toUpperCase()} (confidence {(currentReview.confidence * 100).toFixed(0)}%)
+                  </div>
+                  {editingReview ? (
+                    <Textarea
+                      rows={5}
+                      value={editDsl}
+                      onChange={(e) => setEditDsl(e.target.value)}
+                      className="font-mono"
+                    />
+                  ) : (
+                    <pre className="overflow-auto font-mono text-[12px] text-[var(--text-1)]">
+                      {JSON.stringify(currentReview.rule || currentReview.fact, null, 2)}
+                    </pre>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => setReviewIdx((i) => Math.max(0, i - 1))}>
+                    Prev (K)
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setReviewIdx((i) => Math.min(reviewItems.length - 1, i + 1))}
+                  >
+                    Next (J)
+                  </Button>
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="primary" onClick={() => void handleReviewAction('accept')}>
+                    <Check className="h-3.5 w-3.5" /> Accept (A)
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      if (editingReview) {
+                        void handleReviewAction('edit')
+                      } else {
+                        setEditingReview(true)
+                      }
+                    }}
+                  >
+                    <Edit3 className="h-3.5 w-3.5" /> {editingReview ? 'Save Edit' : 'Edit (E)'}
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={() => void handleReviewAction('reject')}>
+                    <X className="h-3.5 w-3.5" /> Reject (R)
+                  </Button>
+                </div>
+              </div>
+            </Card>
+          ) : (
+            <Card>
+              <p className="text-[13px] text-[var(--text-3)]">No pending review items in queue.</p>
+            </Card>
+          )}
+        </TabsContent>
+
+        <TabsContent value="diff" className="mt-4">
+          <Card className="space-y-3">
+            <h2 className="text-[14px] font-semibold text-[var(--text-1)]">
+              Latest KB Version Diff (v{kb?.version ?? 0})
+            </h2>
+            <DiffView
+              added={diff?.added || []}
+              removed={diff?.removed || []}
+              modified={diff?.modified || []}
+            />
+          </Card>
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

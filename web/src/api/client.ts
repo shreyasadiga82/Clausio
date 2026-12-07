@@ -1,10 +1,12 @@
 import type {
+  ActivityEvent,
   AppSettings,
   AskResponse,
   ConsistencyReport,
   DocumentDetail,
   DocumentSummary,
   EvalResults,
+  ExtractedItem,
   ExtractionReport,
   KBView,
   Provenance,
@@ -50,11 +52,26 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ dsl_text, goal_query, facts_dsl }) },
     ),
   getExtractionReport: () => requestJson<Record<string, ExtractionReport>>('/extraction/report'),
+  getReviewQueue: () => requestJson<ExtractedItem[]>('/review'),
   reviewItem: (itemId: string, action: 'accept' | 'reject' | 'edit', dsl_text?: string) =>
-    requestJson<{ item: unknown; kb_version: number }>(`/review/${encodeURIComponent(itemId)}`, {
+    requestJson<{ item: ExtractedItem; kb_version: number }>(`/review/${encodeURIComponent(itemId)}`, {
       method: 'POST',
       body: JSON.stringify({ action, dsl_text }),
     }),
+  getActivity: () => requestJson<ActivityEvent[]>('/activity'),
+  exportKB: () => requestJson<{ version: number; facts: unknown[]; rules: unknown[]; concepts: unknown[] }>('/kb/export'),
+  importKB: (payload: { facts: unknown[]; rules: unknown[] }) =>
+    requestJson<{ version: number; rules: number; facts: number }>('/kb/import', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  resetWorkspace: () => requestJson<{ status: string; kb_version: number }>('/workspace/reset', { method: 'POST' }),
+  loadSamples: () =>
+    requestJson<{ status: string; documents: number; rules: number; facts: number; kb_version: number }>(
+      '/workspace/load-samples',
+      { method: 'POST' },
+    ),
+  reportPackUrl: `${BASE_URL}/eval/report-pack.zip`,
   ask: (question: string, session_id = 'default') =>
     requestJson<AskResponse>('/ask', {
       method: 'POST',

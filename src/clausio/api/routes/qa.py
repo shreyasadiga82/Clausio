@@ -70,6 +70,7 @@ def ask_question(payload: AskRequest, request: Request) -> AskResponse:
         )
         if state.settings.llm.enabled:
             card.llm_rephrased = rephrase_answer_card(card, state.settings.llm)
+        state.record_activity("ask", f"Answered querylang: {q_str[:64]}", "/ask")
         return AskResponse(
             session_id=payload.session_id,
             answer_card=card,
@@ -112,6 +113,7 @@ def ask_question(payload: AskRequest, request: Request) -> AskResponse:
     )
     if state.settings.llm.enabled:
         card.llm_rephrased = rephrase_answer_card(card, state.settings.llm)
+    state.record_activity("ask", f"Answered: {q_str[:64]} ({card.verdict})", "/ask")
     return AskResponse(
         session_id=payload.session_id,
         answer_card=card,
