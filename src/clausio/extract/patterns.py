@@ -286,7 +286,8 @@ def load_patterns_from_directory(
 
 def to_snake_case(text: str) -> str:
     """Convert arbitrary phrase to a clean lowercase snake_case identifier."""
-    cleaned = re.sub(r"[^a-zA-Z0-9]+", "_", text.strip().lower()).strip("_")
+    s = text.strip().lower().replace("+", "_plus")
+    cleaned = re.sub(r"[^a-z0-9]+", "_", s).strip("_")
     return cleaned or "unknown"
 
 
