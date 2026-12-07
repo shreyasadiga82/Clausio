@@ -24,8 +24,15 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Runtime / Logs
+# Runtime / Logs / Auth DB
 *.log
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+data/clausio.db*
 eval/reports/*.png
 eval/reports/*.pdf
 !eval/reports/.gitkeep

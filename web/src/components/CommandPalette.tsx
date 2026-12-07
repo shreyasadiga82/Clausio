@@ -6,12 +6,15 @@ import { Modal } from './ui/Overlays'
 export type RouteKey =
   | 'home'
   | 'ask'
+  | 'whatif'
+  | 'history'
+  | 'account'
   | 'kb'
   | 'rules'
-  | 'whatif'
   | 'consistency'
   | 'eval'
   | 'upload'
+  | 'users'
   | 'settings'
   | 'styleguide'
 
@@ -34,8 +37,17 @@ export function CommandPalette({
   onOpenRule?: (ruleId: string) => void
   onPrefillAsk?: (q: string) => void
 }) {
-  const { commandOpen, setCommandOpen, kb, toggleTheme, openSourceViewer, refreshWorkspace } =
-    useClausio()
+  const {
+    commandOpen,
+    setCommandOpen,
+    kb,
+    askableSummary,
+    documents,
+    isAdmin,
+    toggleTheme,
+    openSourceViewer,
+    refreshWorkspace,
+  } = useClausio()
   const [query, setQuery] = useState('')
   const [activeIdx, setActiveIdx] = useState(0)
 
@@ -63,15 +75,48 @@ export function CommandPalette({
             },
           ]
         : []),
+      ...(isAdmin
+        ? [
+            {
+              id: 'act_consistency',
+              category: 'Action' as const,
+              title: 'Run consistency check',
+              subtitle: 'Inspect contradictions, cycles, and overlapping numeric thresholds',
+              onSelect: () => {
+                onRunConsistency?.()
+                onNavigate('consistency')
+              },
+            },
+            {
+              id: 'act_upload',
+              category: 'Action' as const,
+              title: 'Upload & ingest document',
+              subtitle: 'Process DOCX, PDF, or TXT into structured clauses and rules',
+              onSelect: () => onNavigate('upload'),
+            },
+            {
+              id: 'act_users',
+              category: 'Action' as const,
+              title: 'Manage users & roles',
+              subtitle: 'Inspect accounts, roles, and SMTP health',
+              onSelect: () => onNavigate('users'),
+            },
+          ]
+        : [
+            {
+              id: 'act_history',
+              category: 'Action' as const,
+              title: 'Open My History',
+              subtitle: 'Search past answers and bookmarked proofs',
+              onSelect: () => onNavigate('history'),
+            },
+          ]),
       {
-        id: 'act_consistency',
+        id: 'act_account',
         category: 'Action',
-        title: 'Run consistency check',
-        subtitle: 'Inspect contradictions, cycles, and overlapping numeric thresholds',
-        onSelect: () => {
-          onRunConsistency?.()
-          onNavigate('consistency')
-        },
+        title: 'Account & Security',
+        subtitle: 'Verify email via OTP, update password, or manage theme',
+        onSelect: () => onNavigate('account'),
       },
       {
         id: 'act_theme',
@@ -81,33 +126,61 @@ export function CommandPalette({
         onSelect: () => toggleTheme(),
       },
       {
-        id: 'act_upload',
-        category: 'Action',
-        title: 'Upload & ingest document',
-        subtitle: 'Process DOCX, PDF, or TXT into structured clauses and rules',
-        onSelect: () => onNavigate('upload'),
-      },
-      {
         id: 'act_refresh',
         category: 'Action',
-        title: 'Refresh workspace KB snapshot',
-        subtitle: 'Reload documents, rules, facts, and evaluation stats',
+        title: 'Refresh synced workspace',
+        subtitle: 'Reload documents, live KB revision, and history',
         onSelect: () => {
           void refreshWorkspace()
         },
       },
-      {
-        id: 'act_styleguide',
-        category: 'Action',
-        title: 'Open /styleguide',
-        subtitle: 'Inspect all design tokens and UI primitives',
-        onSelect: () => onNavigate('styleguide'),
-      },
+      ...(isAdmin
+        ? [
+            {
+              id: 'act_styleguide',
+              category: 'Action' as const,
+              title: 'Open /styleguide',
+              subtitle: 'Inspect all design tokens and UI primitives',
+              onSelect: () => onNavigate('styleguide'),
+            },
+          ]
+        : []),
     ]
 
-    if (!kb) return baseActions
-
     const ql = q.toLowerCase()
+    if (!isAdmin || !kb) {
+      const conceptItems: PaletteItem[] = (askableSummary?.askable_concepts ?? [])
+        .filter(
+          (c) =>
+            !ql ||
+            c.id.toLowerCase().includes(ql) ||
+            c.label.toLowerCase().includes(ql) ||
+            c.synonyms.some((s) => s.toLowerCase().includes(ql)),
+        )
+        .slice(0, 6)
+        .map((c) => ({
+          id: `askable_${c.id}`,
+          category: 'Concept' as const,
+          title: c.label,
+          subtitle: `predicate: ${c.id} · ask in natural language or What-If`,
+          onSelect: () => {
+            onPrefillAsk?.(`Explain ${c.label.toLowerCase()} rules`)
+            onNavigate('ask')
+          },
+        }))
+      const docItems: PaletteItem[] = documents
+        .filter((d) => !ql || d.id.toLowerCase().includes(ql) || d.title.toLowerCase().includes(ql))
+        .slice(0, 4)
+        .map((d) => ({
+          id: `doc_${d.id}`,
+          category: 'Clause' as const,
+          title: d.title || d.id,
+          subtitle: `${d.clauses_count} clauses · ${d.pages} pages (inspect read-only)`,
+          onSelect: () => openSourceViewer({ docId: d.id }),
+        }))
+      return [...baseActions, ...conceptItems, ...docItems].slice(0, 12)
+    }
+
     const ruleItems: PaletteItem[] = kb.rules
       .filter(
         (r) =>
@@ -166,7 +239,20 @@ export function CommandPalette({
       return [...baseActions, ...ruleItems.slice(0, 4), ...conceptItems.slice(0, 3)]
     }
     return [...baseActions.slice(0, 2), ...ruleItems, ...conceptItems, ...clauseItems].slice(0, 14)
-  }, [query, kb, onNavigate, onRunConsistency, onOpenRule, onPrefillAsk, toggleTheme, openSourceViewer, refreshWorkspace])
+  }, [
+    query,
+    kb,
+    askableSummary,
+    documents,
+    isAdmin,
+    onNavigate,
+    onRunConsistency,
+    onOpenRule,
+    onPrefillAsk,
+    toggleTheme,
+    openSourceViewer,
+    refreshWorkspace,
+  ])
 
   const execute = (item?: PaletteItem) => {
     if (!item) return

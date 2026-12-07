@@ -1,4 +1,4 @@
-import { AlertTriangle, Download, RefreshCw, RotateCcw, Upload } from 'lucide-react'
+import { AlertTriangle, Download, Mail, RotateCcw, Upload } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { ConfirmDialog, Skeleton } from '../components/ui/Overlays'
@@ -13,6 +13,7 @@ export function SettingsPage() {
     density,
     setDensity,
     settings,
+    authStatus,
     refreshWorkspace,
     pushToast,
   } = useClausio()
@@ -204,6 +205,57 @@ export function SettingsPage() {
         )}
       </Card>
 
+      {/* Auth / SMTP / OAuth Configuration Status */}
+      <Card className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[15px] font-semibold">Authentication, SMTP OTP &amp; OAuth2</h2>
+            <p className="text-[12px] text-[var(--text-3)]">
+              Configured server-side via `.env`. Test live SMTP OTP delivery directly to your administrator address.
+            </p>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!authStatus?.providers.smtp_configured}
+            onClick={async () => {
+              try {
+                const res = await api.adminTestSmtp()
+                pushToast({ title: `Test OTP dispatched to ${res.recipient}`, variant: 'success' })
+              } catch (err) {
+                pushToast({
+                  title: 'SMTP test failed',
+                  description: err instanceof Error ? err.message : 'Error',
+                  variant: 'danger',
+                })
+              }
+            }}
+          >
+            <Mail className="h-3.5 w-3.5" /> Test SMTP Email
+          </Button>
+        </div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 text-[12px]">
+          <div className="flex items-center justify-between rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2">
+            <span>SMTP Mail OTP</span>
+            <Badge tone={authStatus?.providers.smtp_configured ? 'success' : 'warning'}>
+              {authStatus?.providers.smtp_configured ? 'Ready' : 'Not set'}
+            </Badge>
+          </div>
+          <div className="flex items-center justify-between rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2">
+            <span>Google OAuth 2.0</span>
+            <Badge tone={authStatus?.providers.google_configured ? 'success' : 'warning'}>
+              {authStatus?.providers.google_configured ? 'Ready' : 'Not set'}
+            </Badge>
+          </div>
+          <div className="flex items-center justify-between rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2">
+            <span>GitHub OAuth</span>
+            <Badge tone={authStatus?.providers.github_configured ? 'success' : 'warning'}>
+              {authStatus?.providers.github_configured ? 'Ready' : 'Not set'}
+            </Badge>
+          </div>
+        </div>
+      </Card>
+
       {/* Data Management */}
       <Card className="space-y-3">
         <h2 className="text-[15px] font-semibold">Knowledge Base Data Management</h2>
@@ -236,17 +288,6 @@ export function SettingsPage() {
               }}
             />
           </label>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={async () => {
-              await api.loadSamples()
-              await refreshWorkspace()
-              pushToast({ title: 'Reloaded sample corpus', variant: 'success' })
-            }}
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> Reload Sample Corpus
-          </Button>
           <Button variant="danger" size="sm" onClick={() => setConfirmReset(true)}>
             <RotateCcw className="h-3.5 w-3.5" /> Reset Workspace
           </Button>
@@ -257,7 +298,7 @@ export function SettingsPage() {
         open={confirmReset}
         onOpenChange={setConfirmReset}
         title="Reset Workspace Knowledge Base?"
-        message="This clears loaded documents, rules, facts, and session memory. You can reload the sample documents afterward."
+        message="This clears loaded documents, rules, facts, and active session memory across synced clients. User accounts are preserved."
         confirmLabel="Reset Workspace"
         onConfirm={async () => {
           await api.resetWorkspace()

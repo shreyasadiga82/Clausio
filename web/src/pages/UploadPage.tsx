@@ -1,8 +1,9 @@
-import { FileText, UploadCloud } from 'lucide-react'
+import { FileText, Trash2, UploadCloud } from 'lucide-react'
 import { useState, type DragEvent } from 'react'
 import { api } from '../api/client'
 import type { RouteKey } from '../components/CommandPalette'
 import { Stepper, type StepItem } from '../components/ui/DataDisplay'
+import { ConfirmDialog } from '../components/ui/Overlays'
 import { Badge, Button, Card } from '../components/ui/Primitives'
 import { useClausio } from '../context/ClausioContext'
 import type { DocumentDetail, ExtractionReport } from '../types/clausio'
@@ -11,6 +12,7 @@ export function UploadPage({ onNavigate }: { onNavigate: (r: RouteKey) => void }
   const { documents, extractionReports, refreshWorkspace, pushToast, openSourceViewer } = useClausio()
   const [dragging, setDragging] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [deleteDocId, setDeleteDocId] = useState<string | null>(null)
   const [lastUpload, setLastUpload] = useState<{
     document: DocumentDetail
     extraction: ExtractionReport
@@ -69,20 +71,9 @@ export function UploadPage({ onNavigate }: { onNavigate: (r: RouteKey) => void }
             Document Upload &amp; Ingestion
           </h1>
           <p className="text-[12px] text-[var(--text-3)]">
-            Ingests DOCX, PDF, TXT, or Markdown through hierarchical structure parsing and declarative extraction.
+            Ingests DOCX, PDF, TXT, or Markdown through hierarchical structure parsing and declarative extraction, syncing instantly to all connected users.
           </p>
         </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={async () => {
-            await api.loadSamples()
-            await refreshWorkspace()
-            pushToast({ title: 'Sample corpus reloaded', variant: 'success' })
-          }}
-        >
-          Load Sample Documents
-        </Button>
       </div>
 
       {/* Drag & drop card */}
@@ -162,18 +153,44 @@ export function UploadPage({ onNavigate }: { onNavigate: (r: RouteKey) => void }
                   <Badge tone="success" mono>{rep.coverage.clause_coverage_pct.toFixed(1)}% cov</Badge>
                 )}
               </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                className="w-full"
-                onClick={() => openSourceViewer({ docId: doc.id, page: 1 })}
-              >
-                Inspect Clauses
-              </Button>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="flex-1"
+                  onClick={() => openSourceViewer({ docId: doc.id, page: 1 })}
+                >
+                  Inspect Clauses
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  aria-label={`Delete ${doc.id}`}
+                  onClick={() => setDeleteDocId(doc.id)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
             </Card>
           )
         })}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(deleteDocId)}
+        onOpenChange={(v) => {
+          if (!v) setDeleteDocId(null)
+        }}
+        title={`Delete document "${deleteDocId ?? ''}"?`}
+        message="Removes the document along with every extracted fact, rule, and review item originating from it across all active users."
+        confirmLabel="Delete Document"
+        onConfirm={async () => {
+          if (!deleteDocId) return
+          await api.deleteDocument(deleteDocId)
+          await refreshWorkspace()
+          pushToast({ title: `Deleted ${deleteDocId}`, variant: 'info' })
+        }}
+      />
     </div>
   )
 }

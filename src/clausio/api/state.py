@@ -1,13 +1,22 @@
-"""Central application state container for FastAPI routes."""
+"""Central persistent + real-time synced application state container for FastAPI routes."""
 
 from __future__ import annotations
 
+import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import httpx
+
+from clausio.api.auth import send_otp_email
+from clausio.api.config import AuthConfig
 from clausio.api.schemas import AppSettings, ScenarioFactInput
+from clausio.api.storage import ClausioStorage
+from clausio.api.sync import SyncBroker
 from clausio.extract import (
+    ExtractedItem,
     ExtractionReport,
     PatternSpec,
     ReviewQueue,
@@ -18,7 +27,7 @@ from clausio.extract import (
 )
 from clausio.infer import Engine
 from clausio.ingest import Document, ingest_file
-from clausio.kb import Atom, Fact, KBStore, Num, Ontology, Str, parse_program
+from clausio.kb import Atom, Fact, KBChangeEntry, KBStore, Num, Ontology, Rule, Str, parse_program
 from clausio.question import DialogueSession, IntentSpec, load_intent_specs
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -79,9 +88,26 @@ def scenario_inputs_to_facts(inputs: list[ScenarioFactInput]) -> list[Fact]:
 
 
 class AppState:
-    """In-memory workspace state shared across FastAPI routes."""
+    """Persistent, SSE-synchronized workspace state shared across FastAPI routes."""
 
-    def __init__(self, *, preload_corpus: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        preload_corpus: bool = False,
+        require_auth: bool = True,
+        db_path: Path | str | None = None,
+        email_sender: Callable[[str, str, str], None] | None = None,
+        oauth_http_client: httpx.Client | None = None,
+    ) -> None:
+        self.require_auth = require_auth
+        self.auth_config = AuthConfig.from_env(
+            db_path_override=Path(db_path) if isinstance(db_path, (Path, str)) and str(db_path) != ":memory:" else None
+        )
+        effective_db: Path | str = db_path if db_path is not None else self.auth_config.db_path
+        self.storage = ClausioStorage(effective_db)
+        self._custom_email_sender = email_sender
+        self.oauth_http_client = oauth_http_client
+
         self.ontology = Ontology.from_directory(ROOT / "ontology")
         self.patterns: list[PatternSpec]
         self.table_patterns: list[TablePatternSpec]
@@ -101,30 +127,94 @@ class AppState:
         self.settings = AppSettings()
         self.eval_results: dict[str, Any] = {}
         self.eval_history: list[dict[str, Any]] = []
-        self.activity: list[dict[str, Any]] = []
-        self._load_initial_eval_history()
 
-        if preload_corpus:
+        stored_rev = int(self.storage.get_meta("sync_revision", 1) or 1)
+        self.sync = SyncBroker(initial_revision=stored_rev)
+
+        self._restore_from_storage()
+        if preload_corpus and not self.documents:
             self._bootstrap_corpus()
 
-    def _load_initial_eval_history(self) -> None:
-        import json
+    @property
+    def has_custom_email_sender(self) -> bool:
+        return self._custom_email_sender is not None
 
-        saved = ROOT / "eval" / "reports" / "results.json"
-        if saved.is_file():
-            try:
-                data = json.loads(saved.read_text(encoding="utf-8"))
-                self.eval_history.append(
-                    {
-                        "run": 1,
-                        "timestamp": time.time(),
-                        "overall_accuracy": data.get("overall_accuracy", 0.0),
-                        "abstention_rate": data.get("abstention_rate_on_unanswerable", 0.0),
-                        "mean_latency_ms": data.get("mean_latency_ms", 0.0),
-                    }
-                )
-            except Exception:
-                pass
+    def dispatch_otp_email(self, recipient: str, code: str, purpose: str) -> None:
+        if self._custom_email_sender is not None:
+            self._custom_email_sender(recipient, code, purpose)
+            return
+        send_otp_email(self.auth_config.smtp, recipient, code, purpose)
+
+    def _restore_from_storage(self) -> None:
+        """Reload persisted documents, KB state, review items, settings, and eval cache from SQLite."""
+        saved_settings = self.storage.get_meta("settings")
+        if isinstance(saved_settings, dict):
+            self.settings = AppSettings.model_validate(saved_settings)
+
+        saved_eval = self.storage.get_meta("eval_results")
+        if isinstance(saved_eval, dict):
+            self.eval_results = saved_eval
+        saved_hist = self.storage.get_meta("eval_history")
+        if isinstance(saved_hist, list):
+            self.eval_history = saved_hist
+
+        for doc_dict, ext_dict in self.storage.load_documents():
+            doc = Document.model_validate(doc_dict)
+            rep = ExtractionReport.model_validate(ext_dict)
+            self.documents[doc.id] = doc
+            self.extraction_reports[doc.id] = rep
+
+        for item_dict in self.storage.load_review_items():
+            it = ExtractedItem.model_validate(item_dict)
+            self.review_queue.items[it.id] = it
+
+        kb_snap = self.storage.load_kb_state()
+        if kb_snap is not None:
+            facts = [Fact.model_validate(f) for f in kb_snap.get("facts", [])]
+            rules = [Rule.model_validate(r) for r in kb_snap.get("rules", [])]
+            self.kb.load_bulk(facts=facts, rules=rules, actor="restore")
+            self.kb.history = [KBChangeEntry.model_validate(h) for h in kb_snap.get("history", [])]
+            self.kb.version = int(kb_snap.get("kb_version", 1))
+            for f in self.kb.facts.values():
+                if f.source.doc_id:
+                    self.kb.doc_ids.add(f.source.doc_id)
+            for r in self.kb.rules.values():
+                if r.source.doc_id:
+                    self.kb.doc_ids.add(r.source.doc_id)
+
+    def persist_kb_and_sync(
+        self,
+        kind: str,
+        summary: str,
+        *,
+        route: str = "/",
+        doc_id: str | None = None,
+        actor_id: str | None = None,
+        actor_role: str | None = None,
+        broadcast: bool = True,
+    ) -> dict[str, Any]:
+        """Persist KB, review queue, and settings to SQLite and notify connected clients via SSE."""
+        self.storage.save_kb_state(
+            facts=[f.model_dump() for f in self.kb.facts.values()],
+            rules=[r.model_dump() for r in self.kb.rules.values()],
+            history=[h.model_dump() for h in self.kb.history[-200:]],
+            kb_version=self.kb.version,
+        )
+        self.storage.save_review_items([it.model_dump() for it in self.review_queue.items.values()])
+        self.storage.set_meta("settings", self.settings.model_dump())
+        self.storage.append_activity(
+            kind=kind,
+            summary=summary,
+            route=route,
+            actor_id=actor_id,
+            actor_role=actor_role,
+            doc_id=doc_id,
+        )
+        if broadcast:
+            ev = self.sync.publish(kind, summary, kb_version=self.kb.version)
+            self.storage.set_meta("sync_revision", ev["revision"])
+            return ev
+        return {"revision": self.sync.revision, "kb_version": self.kb.version}
 
     def record_activity(
         self,
@@ -133,23 +223,25 @@ class AppState:
         route: str,
         *,
         doc_id: str | None = None,
+        actor_id: str | None = None,
+        actor_role: str | None = None,
+        sync: bool = True,
     ) -> None:
-        """Append a live workspace event for the dashboard activity stream."""
-        self.activity.append(
-            {
-                "id": f"act_{len(self.activity) + 1}",
-                "kind": kind,
-                "summary": summary,
-                "route": route,
-                "doc_id": doc_id,
-                "timestamp": time.time(),
-            }
+        """Append activity record and optionally publish SSE sync notification."""
+        self.storage.append_activity(
+            kind=kind,
+            summary=summary,
+            route=route,
+            actor_id=actor_id,
+            actor_role=actor_role,
+            doc_id=doc_id,
         )
-        if len(self.activity) > 100:
-            self.activity = self.activity[-100:]
+        if sync:
+            ev = self.sync.publish(kind, summary, kb_version=self.kb.version)
+            self.storage.set_meta("sync_revision", ev["revision"])
 
-    def reset_workspace(self) -> None:
-        """Clear loaded documents, facts, rules, and review items while retaining ontology."""
+    def reset_workspace(self, *, actor_id: str | None = None) -> None:
+        """Clear loaded documents, facts, rules, and review items while retaining accounts."""
         self.kb = KBStore()
         for c in self.ontology.concepts.values():
             self.kb.concepts[c.id] = c
@@ -157,9 +249,18 @@ class AppState:
         self.extraction_reports.clear()
         self.review_queue = ReviewQueue()
         self.sessions.clear()
-        self.record_activity("workspace", "Workspace reset to empty KB", "/upload")
+        self.storage.clear_documents()
+        self.storage.clear_review_items()
+        self.persist_kb_and_sync(
+            "workspace",
+            "Workspace reset to empty KB",
+            route="/upload",
+            actor_id=actor_id,
+            actor_role="admin",
+        )
 
     def _bootstrap_corpus(self) -> None:
+        """Internal corpus loader used ONLY by explicit tests/CLI eval (never on production boot)."""
         corpus_dir = ROOT / "data" / "corpus"
         if not corpus_dir.is_dir():
             return
@@ -172,7 +273,6 @@ class AppState:
             if fpath.is_file():
                 self.ingest_and_extract(fpath, doc_id=fpath.stem)
 
-        # Load any curated rules from rules/*.rl
         rules_dir = ROOT / "rules"
         if rules_dir.is_dir():
             loaded_curated = 0
@@ -181,16 +281,20 @@ class AppState:
                 loaded_curated += len(r_list)
                 self.kb.load_bulk(facts=f_list, rules=r_list, actor="curated_rules")
             if loaded_curated:
-                self.record_activity(
+                self.persist_kb_and_sync(
                     "rule",
-                    f"Loaded {loaded_curated} curated bridge rules",
-                    "/rules",
+                    f"Loaded {loaded_curated} curated rules",
+                    route="/rules",
                 )
 
     def ingest_and_extract(
-        self, path: Path, doc_id: str | None = None
+        self,
+        path: Path,
+        doc_id: str | None = None,
+        *,
+        uploaded_by: str | None = None,
     ) -> tuple[Document, ExtractionReport]:
-        """Ingest a document, extract knowledge items, update KBStore and ReviewQueue."""
+        """Ingest a document, extract knowledge items, persist to SQLite, and push SSE sync."""
         doc = ingest_file(path, doc_id=doc_id)
         self.documents[doc.id] = doc
         report = extract_document(doc, self.patterns, self.ontology, self.table_patterns)
@@ -198,24 +302,57 @@ class AppState:
         for item in report.items:
             self.review_queue.items[item.id] = item
         populate_kb_from_items(self.kb, report.items)
-        # Reset sessions' tries when new knowledge arrives
         self.sessions.clear()
+        self.storage.save_document(doc.id, doc.model_dump(), report.model_dump(), uploaded_by)
         cov = round(report.coverage.clause_coverage_pct, 1)
-        self.record_activity(
+        self.persist_kb_and_sync(
             "upload",
             f"Ingested {doc.id} ({len(doc.clauses)} clauses, {cov}% coverage)",
-            "/kb",
+            route="/kb",
             doc_id=doc.id,
+            actor_id=uploaded_by,
+            actor_role="admin",
         )
         return doc, report
+
+    def delete_document(self, doc_id: str, *, actor_id: str | None = None) -> bool:
+        """Delete document and its provenance-linked facts/rules/review items, then sync."""
+        if doc_id not in self.documents:
+            return False
+        self.documents.pop(doc_id, None)
+        self.extraction_reports.pop(doc_id, None)
+        self.storage.delete_document(doc_id)
+
+        for fid in [k for k, f in self.kb.facts.items() if f.source.doc_id == doc_id]:
+            self.kb.delete_fact(fid, actor="admin")
+        for rid in [k for k, r in self.kb.rules.items() if r.source.doc_id == doc_id]:
+            self.kb.delete_rule(rid, actor="admin")
+        for iid in [
+            k
+            for k, it in self.review_queue.items.items()
+            if (it.rule and it.rule.source.doc_id == doc_id)
+            or (it.fact and it.fact.source.doc_id == doc_id)
+        ]:
+            del self.review_queue.items[iid]
+        self.storage.clear_review_items()
+        self.sessions.clear()
+        self.persist_kb_and_sync(
+            "upload",
+            f"Removed document {doc_id}",
+            route="/upload",
+            doc_id=doc_id,
+            actor_id=actor_id,
+            actor_role="admin",
+        )
+        return True
 
     def engine(self) -> Engine:
         """Return an Inference Engine bound to current KB and Ontology."""
         return Engine(self.kb, ontology=self.ontology)
 
-    def get_session(self, session_id: str) -> DialogueSession:
-        """Get or create a DialogueSession configured with current settings."""
-        sess = self.sessions.get(session_id)
+    def get_session(self, session_key: str) -> DialogueSession:
+        """Get or create a DialogueSession scoped cleanly per user/session key."""
+        sess = self.sessions.get(session_key)
         if sess is None:
             sess = DialogueSession(
                 ontology=self.ontology,
@@ -224,8 +361,36 @@ class AppState:
                 use_fuzzy=self.settings.use_fuzzy,
                 allow_clarification=self.settings.allow_clarification,
             )
-            self.sessions[session_id] = sess
+            self.sessions[session_key] = sess
         else:
             sess.use_fuzzy = self.settings.use_fuzzy
             sess.allow_clarification = self.settings.allow_clarification
         return sess
+
+    def save_eval_cache(self, result: dict[str, Any]) -> None:
+        """Persist latest evaluation run metrics & history to SQLite and broadcast sync."""
+        self.eval_results = result
+        self.eval_history.append(
+            {
+                "run": len(self.eval_history) + 1,
+                "timestamp": time.time(),
+                "overall_accuracy": result.get("overall_accuracy", 0.0),
+                "abstention_rate": result.get("abstention_rate_on_unanswerable", 0.0),
+                "mean_latency_ms": result.get("mean_latency_ms", 0.0),
+            }
+        )
+        self.eval_history = self.eval_history[-25:]
+        result["history"] = list(self.eval_history[-10:])
+        self.storage.set_meta("eval_results", result)
+        self.storage.set_meta("eval_history", self.eval_history)
+        self.record_activity(
+            "eval",
+            f"Evaluation completed ({round(float(result.get('overall_accuracy', 0)) * 100, 1)}%)",
+            "/eval",
+            actor_role="admin",
+            sync=True,
+        )
+
+
+def load_json_safe(text: str) -> Any:
+    return json.loads(text)

@@ -11,10 +11,12 @@ import {
   FileText,
   FlaskConical,
   GitBranch,
+  History,
   MessageSquare,
   ShieldAlert,
   Sparkles,
   UploadCloud,
+  UserCheck,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import {
@@ -27,7 +29,6 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { api } from '../api/client'
 import heroArchitectureUrl from '../assets/hero-architecture.svg'
 import type { RouteKey } from '../components/CommandPalette'
 import { CytoscapeKBGraph } from '../components/CytoscapeKBGraph'
@@ -50,20 +51,21 @@ export function HomePage({
   onAskQuestion: (q: string) => void
 }) {
   const {
+    isAdmin,
     documents,
     kb,
+    askableSummary,
+    history,
     evalResults,
     extractionReports,
     activity,
     loadingWorkspace,
     workspaceError,
     refreshWorkspace,
-    pushToast,
     openSourceViewer,
   } = useClausio()
 
   const [heroInput, setHeroInput] = useState('')
-  const [loadingSamples, setLoadingSamples] = useState(false)
   const reduced = useReducedMotion()
 
   const coveragePct = useMemo(() => {
@@ -89,54 +91,26 @@ export function HomePage({
     return all.sort((a, b) => b.score - a.score).slice(0, 3)
   }, [extractionReports])
 
-  // Suggested questions synthesized dynamically from real KB predicates & facts (no fake static copy)
+  // Suggested questions synthesized dynamically from real live predicates (zero demo fixtures)
   const suggestedChips = useMemo(() => {
-    if (!kb || kb.rules.length === 0) return []
-    const preds = new Set(kb.rules.map((r) => r.head.predicate))
-    const out: string[] = []
-    if (preds.has('exam_eligible')) {
-      out.push('Am I eligible for the End-Semester Exam with 68% attendance and approved Medical Leave?')
-    }
-    if (preds.has('max_credits')) {
-      out.push('Why can I not register for 28 credits with a CGPA of 8.20?')
-    }
-    if (preds.has('scholarship_eligible') || preds.has('net_tuition_fee')) {
-      out.push('What scholarship tier applies for CGPA 9.10 and 0 active backlogs?')
-    }
-    if (preds.has('high_risk_lab_allowed')) {
-      out.push('What do I need to access a High-Risk Wet/Hardware Lab during weekday hours?')
-    }
-    if (out.length < 3) {
-      for (const r of kb.rules) {
-        if (out.length >= 3) break
-        const label = kb.concepts.find((c) => c.predicate === r.head.predicate)?.label || r.head.predicate
-        out.push(`What rules govern ${label}?`)
-      }
-    }
-    return out.slice(0, 3)
-  }, [kb])
+    const preds = Array.from(
+      new Set(
+        kb?.rules.map((r) => r.head.predicate) ?? askableSummary?.active_goal_predicates ?? [],
+      ),
+    )
+    if (preds.length === 0) return []
+    const concepts = kb?.concepts ?? askableSummary?.askable_concepts ?? []
+    return preds.slice(0, 3).map((pred) => {
+      const label =
+        concepts.find((c) => (c.predicate || c.id) === pred)?.label || pred.replace(/_/g, ' ')
+      return `What are the rules for ${label.toLowerCase()}?`
+    })
+  }, [kb, askableSummary])
 
   const submitHero = () => {
     const q = heroInput.trim()
     if (!q) return
     onAskQuestion(q)
-  }
-
-  const handleLoadSamples = async () => {
-    setLoadingSamples(true)
-    try {
-      await api.loadSamples()
-      await refreshWorkspace()
-      pushToast({ title: 'Sample corpus loaded', variant: 'success' })
-    } catch (e) {
-      pushToast({
-        title: 'Failed to load sample corpus',
-        description: e instanceof Error ? e.message : 'Unknown error',
-        variant: 'danger',
-      })
-    } finally {
-      setLoadingSamples(false)
-    }
   }
 
   if (workspaceError) {
@@ -153,17 +127,22 @@ export function HomePage({
     return (
       <EmptyState
         icon={<UploadCloud className="h-5 w-5" />}
-        title="No documents loaded yet"
-        description="Upload rule-heavy DOCX, PDF, or TXT documents, or load the included regulatory sample corpus to explore the Knowledge Base and inference engine."
+        title={isAdmin ? 'Workspace has no documents yet' : 'Waiting for workspace documents'}
+        description={
+          isAdmin
+            ? 'Clausio starts clean with zero demo data. Upload rule-heavy DOCX, PDF, or TXT policy documents to build the synced Knowledge Base.'
+            : 'An administrator has not published regulatory documents to this workspace yet. This portal will sync automatically as soon as documents are ingested.'
+        }
         action={
-          <div className="flex flex-wrap justify-center gap-3">
-            <Button variant="primary" loading={loadingSamples} onClick={handleLoadSamples}>
-              Load the sample documents
-            </Button>
-            <Button variant="secondary" onClick={() => onNavigate('upload')}>
+          isAdmin ? (
+            <Button variant="primary" onClick={() => onNavigate('upload')}>
               Upload Documents
             </Button>
-          </div>
+          ) : (
+            <Button variant="secondary" onClick={() => void refreshWorkspace()}>
+              Check Sync Status
+            </Button>
+          )
         }
       />
     )
@@ -269,30 +248,147 @@ export function HomePage({
                 sublabel={`${documents.reduce((a, d) => a + d.clauses_count, 0)} parsed clauses`}
                 icon={<FileText className="h-4 w-4" />}
                 dotTone="success"
-                onClick={() => onNavigate('upload')}
+                onClick={() => onNavigate(isAdmin ? 'upload' : 'ask')}
               />
-              <MetricCard
-                label="Knowledge Facts & Rules"
-                value={kb?.facts.length ?? 0}
-                sublabel={`${kb?.rules.length ?? 0} defeasible/strict rules`}
-                icon={<Database className="h-4 w-4" />}
-                dotTone="info"
-                onClick={() => onNavigate('kb')}
-              />
-              <MetricCard
-                label="Extraction Coverage"
-                value={coveragePct}
-                decimals={1}
-                suffix="%"
-                sublabel="Mean clause extraction coverage"
-                icon={<CheckCircle2 className="h-4 w-4" />}
-                dotTone="accent"
-                onClick={() => onNavigate('rules')}
-              />
+              {isAdmin ? (
+                <>
+                  <MetricCard
+                    label="Knowledge Facts & Rules"
+                    value={kb?.facts.length ?? 0}
+                    sublabel={`${kb?.rules.length ?? 0} defeasible/strict rules`}
+                    icon={<Database className="h-4 w-4" />}
+                    dotTone="info"
+                    onClick={() => onNavigate('kb')}
+                  />
+                  <MetricCard
+                    label="Extraction Coverage"
+                    value={coveragePct}
+                    decimals={1}
+                    suffix="%"
+                    sublabel="Mean clause extraction coverage"
+                    icon={<CheckCircle2 className="h-4 w-4" />}
+                    dotTone="accent"
+                    onClick={() => onNavigate('rules')}
+                  />
+                </>
+              ) : (
+                <>
+                  <MetricCard
+                    label="Policy Topics Covered"
+                    value={askableSummary?.askable_concepts.length ?? 0}
+                    sublabel={`${askableSummary?.rules_count ?? 0} active rules synced`}
+                    icon={<BookOpen className="h-4 w-4" />}
+                    dotTone="info"
+                    onClick={() => onNavigate('whatif')}
+                  />
+                  <MetricCard
+                    label="My Saved Queries"
+                    value={history.length}
+                    sublabel={`${history.filter((h) => h.bookmarked).length} bookmarked proofs`}
+                    icon={<History className="h-4 w-4" />}
+                    dotTone="accent"
+                    onClick={() => onNavigate('history')}
+                  />
+                </>
+              )}
             </>
           )}
         </div>
       </div>
+
+      {!isAdmin ? (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <Card className="lg:col-span-4">
+            <h2 className="text-[14px] font-semibold text-[var(--text-1)]">Quick Access</h2>
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              {[
+                { title: 'Ask a Question', sub: 'Proof tree & citations', icon: <MessageSquare className="h-4 w-4 text-[var(--accent)]" />, route: 'ask' as RouteKey },
+                { title: 'What-If Simulator', sub: 'Simulate scenarios', icon: <FlaskConical className="h-4 w-4 text-[var(--warning)]" />, route: 'whatif' as RouteKey },
+                { title: 'My History', sub: 'Saved proofs & stars', icon: <History className="h-4 w-4 text-[var(--info)]" />, route: 'history' as RouteKey },
+                { title: 'Account', sub: 'OTP verify & security', icon: <UserCheck className="h-4 w-4 text-[var(--success)]" />, route: 'account' as RouteKey },
+              ].map((q) => (
+                <button
+                  key={q.title}
+                  type="button"
+                  onClick={() => onNavigate(q.route)}
+                  className="flex flex-col justify-between rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-left transition-all hover:-translate-y-px hover:border-[var(--border-strong)] cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    {q.icon}
+                    <ArrowRight className="h-3.5 w-3.5 text-[var(--text-3)]" />
+                  </div>
+                  <div className="mt-3">
+                    <div className="text-[13px] font-medium text-[var(--text-1)]">{q.title}</div>
+                    <div className="text-[11px] text-[var(--text-3)]">{q.sub}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </Card>
+
+          <Card className="lg:col-span-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <History className="h-4 w-4 text-[var(--accent)]" />
+                <h2 className="text-[14px] font-semibold text-[var(--text-1)]">My Recent Queries</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('history')}
+                className="text-[12px] text-[var(--accent)] hover:underline cursor-pointer"
+              >
+                View All →
+              </button>
+            </div>
+            <ul className="mt-3 space-y-2">
+              {history.slice(0, 5).map((h) => (
+                <li key={h.id}>
+                  <button
+                    type="button"
+                    onClick={() => onAskQuestion(h.question)}
+                    className="flex w-full items-start justify-between gap-2 rounded-[10px] border border-transparent px-2 py-1.5 text-left hover:border-[var(--border)] hover:bg-[var(--surface-2)] cursor-pointer"
+                  >
+                    <span className="truncate text-[12px] text-[var(--text-1)]">{h.question}</span>
+                    <Badge tone={h.verdict === 'yes' ? 'success' : h.verdict === 'no' ? 'danger' : 'neutral'}>
+                      {h.verdict}
+                    </Badge>
+                  </button>
+                </li>
+              ))}
+              {history.length === 0 && (
+                <li className="text-[12px] text-[var(--text-3)]">Ask your first question to build history.</li>
+              )}
+            </ul>
+          </Card>
+
+          <Card className="lg:col-span-4">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-[var(--info)]" />
+              <h2 className="text-[14px] font-semibold text-[var(--text-1)]">Live Document Updates</h2>
+            </div>
+            <ul className="mt-3 space-y-2">
+              {activity.slice(0, 5).map((ev) => (
+                <li
+                  key={ev.id}
+                  className="flex items-start justify-between gap-2 rounded-[10px] px-2 py-1.5"
+                >
+                  <span className="flex items-start gap-2 min-w-0">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--success)]" />
+                    <span className="truncate text-[12px] text-[var(--text-2)]">{ev.summary}</span>
+                  </span>
+                  <span className="shrink-0 font-mono text-[11px] text-[var(--text-3)]">
+                    {formatRelative(ev.timestamp)}
+                  </span>
+                </li>
+              ))}
+              {activity.length === 0 && (
+                <li className="text-[12px] text-[var(--text-3)]">Workspace synchronized.</li>
+              )}
+            </ul>
+          </Card>
+        </div>
+      ) : (
+        <>
 
       {/* Row 2: Evaluation Overview | Quick Access | Recent Activity */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -530,6 +626,8 @@ export function HomePage({
           </div>
         </Card>
       </div>
+      </>
+      )}
     </div>
   )
 }

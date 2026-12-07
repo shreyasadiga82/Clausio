@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
+from clausio.api.deps import require_admin, require_user
 from clausio.api.schemas import (
     KBViewResponse,
     ReviewActionRequest,
@@ -17,6 +18,7 @@ from clausio.api.schemas import (
     RuleTestResponse,
 )
 from clausio.api.state import AppState
+from clausio.api.storage import UserRecord
 from clausio.extract import ExtractedItem, ExtractionReport
 from clausio.infer import Engine
 from clausio.infer.terms import format_rt_term, to_rt_term
@@ -38,8 +40,47 @@ def _state(request: Request) -> AppState:
     return request.app.state.clausio  # type: ignore[no-any-return]
 
 
+@router.get("/kb/askable")
+def get_askable_concepts(
+    request: Request,
+    _user: Annotated[UserRecord, Depends(require_user)],
+) -> dict[str, Any]:
+    """Return user-safe workspace summary and askable/active concepts without exposing raw rule internals."""
+    state = _state(request)
+    active_preds = {r.head.predicate for r in state.kb.rules.values()} | {
+        f.predicate for f in state.kb.facts.values()
+    }
+    goal_preds = sorted({r.head.predicate for r in state.kb.rules.values()})
+    concepts_out = [
+        {
+            "id": c.id,
+            "label": c.label,
+            "askable": c.askable,
+            "value_type": c.value_type,
+            "unit": c.unit,
+            "predicate": c.predicate or c.id,
+            "synonyms": list(c.synonyms),
+            "active": c.id in active_preds,
+        }
+        for c in state.kb.concepts.values()
+        if c.askable or c.id in active_preds
+    ]
+    return {
+        "version": state.kb.version,
+        "documents_count": len(state.documents),
+        "rules_count": len(state.kb.rules),
+        "facts_count": len(state.kb.facts),
+        "sync_revision": state.sync.revision,
+        "active_goal_predicates": goal_preds,
+        "askable_concepts": concepts_out,
+    }
+
+
 @router.get("/kb", response_model=KBViewResponse)
-def get_kb(request: Request) -> KBViewResponse:
+def get_kb(
+    request: Request,
+    _admin: Annotated[UserRecord, Depends(require_admin)],
+) -> KBViewResponse:
     """Return full Knowledge Base contents (facts, rules, concepts, change history)."""
     state = _state(request)
     return KBViewResponse(
@@ -53,7 +94,10 @@ def get_kb(request: Request) -> KBViewResponse:
 
 
 @router.get("/rules", response_model=RulesListResponse)
-def get_rules(request: Request) -> RulesListResponse:
+def get_rules(
+    request: Request,
+    _admin: Annotated[UserRecord, Depends(require_admin)],
+) -> RulesListResponse:
     """Return all rules and formatted Rule DSL text."""
     state = _state(request)
     rules = list(state.kb.rules.values())
@@ -65,7 +109,11 @@ def get_rules(request: Request) -> RulesListResponse:
 
 
 @router.put("/rules", response_model=RulesUpdateResponse)
-def update_rules(payload: RulesUpdateRequest, request: Request) -> RulesUpdateResponse:
+def update_rules(
+    payload: RulesUpdateRequest,
+    request: Request,
+    admin: Annotated[UserRecord, Depends(require_admin)],
+) -> RulesUpdateResponse:
     """Parse, validate, and apply edited Rule DSL text to the Knowledge Base."""
     state = _state(request)
     try:
@@ -106,10 +154,12 @@ def update_rules(payload: RulesUpdateRequest, request: Request) -> RulesUpdateRe
 
     state.sessions.clear()
     diff = prev_kb.diff(state.kb)
-    state.record_activity(
+    state.persist_kb_and_sync(
         "rule",
         f"Updated rules (KB v{state.kb.version}, {len(parsed_rules)} parsed)",
-        "/rules",
+        route="/rules",
+        actor_id=admin.id,
+        actor_role="admin",
     )
     return RulesUpdateResponse(
         version=state.kb.version,
@@ -120,7 +170,10 @@ def update_rules(payload: RulesUpdateRequest, request: Request) -> RulesUpdateRe
 
 
 @router.post("/rules/test", response_model=RuleTestResponse)
-def test_rule_snippet(payload: RuleTestRequest) -> RuleTestResponse:
+def test_rule_snippet(
+    payload: RuleTestRequest,
+    _admin: Annotated[UserRecord, Depends(require_admin)],
+) -> RuleTestResponse:
     """Validate and run an isolated test query against a Rule DSL snippet in Rule Studio."""
     try:
         rules, facts = parse_program(payload.dsl_text)
@@ -163,21 +216,30 @@ def test_rule_snippet(payload: RuleTestRequest) -> RuleTestResponse:
 
 
 @router.get("/extraction/report", response_model=dict[str, ExtractionReport])
-def get_extraction_reports(request: Request) -> dict[str, ExtractionReport]:
+def get_extraction_reports(
+    request: Request,
+    _admin: Annotated[UserRecord, Depends(require_admin)],
+) -> dict[str, ExtractionReport]:
     """Return extraction reports and coverage metrics for all ingested documents."""
     state = _state(request)
     return state.extraction_reports
 
 
 @router.get("/review", response_model=list[ExtractedItem])
-def list_review_queue(request: Request) -> list[ExtractedItem]:
+def list_review_queue(
+    request: Request,
+    _admin: Annotated[UserRecord, Depends(require_admin)],
+) -> list[ExtractedItem]:
     """Return all items currently in the extraction human review queue."""
     state = _state(request)
     return list(state.review_queue.items.values())
 
 
 @router.get("/kb/export")
-def export_kb(request: Request) -> dict[str, Any]:
+def export_kb(
+    request: Request,
+    _admin: Annotated[UserRecord, Depends(require_admin)],
+) -> dict[str, Any]:
     """Export current Knowledge Base snapshot as JSON."""
     state = _state(request)
     return {
@@ -189,7 +251,11 @@ def export_kb(request: Request) -> dict[str, Any]:
 
 
 @router.post("/kb/import")
-def import_kb(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+def import_kb(
+    payload: dict[str, Any],
+    request: Request,
+    admin: Annotated[UserRecord, Depends(require_admin)],
+) -> dict[str, Any]:
     """Import facts and rules JSON snapshot into the live KBStore."""
     state = _state(request)
     from clausio.kb import Rule
@@ -205,33 +271,25 @@ def import_kb(payload: dict[str, Any], request: Request) -> dict[str, Any]:
         state.kb.concepts[c.id] = c
     state.kb.load_bulk(facts=facts, rules=rules, actor="kb_import")
     state.sessions.clear()
-    state.record_activity(
-        "kb", f"Imported KB snapshot ({len(rules)} rules, {len(facts)} facts)", "/kb"
+    state.persist_kb_and_sync(
+        "kb",
+        f"Imported KB snapshot ({len(rules)} rules, {len(facts)} facts)",
+        route="/kb",
+        actor_id=admin.id,
+        actor_role="admin",
     )
     return {"version": state.kb.version, "rules": len(rules), "facts": len(facts)}
 
 
 @router.post("/workspace/reset")
-def reset_workspace(request: Request) -> dict[str, Any]:
+def reset_workspace(
+    request: Request,
+    admin: Annotated[UserRecord, Depends(require_admin)],
+) -> dict[str, Any]:
     """Reset the workspace to an empty KB and clear uploaded documents."""
     state = _state(request)
-    state.reset_workspace()
+    state.reset_workspace(actor_id=admin.id)
     return {"status": "reset", "kb_version": state.kb.version}
-
-
-@router.post("/workspace/load-samples")
-def load_sample_workspace(request: Request) -> dict[str, Any]:
-    """Load the built-in corpus documents and curated rules into the workspace."""
-    state = _state(request)
-    state.reset_workspace()
-    state._bootstrap_corpus()
-    return {
-        "status": "loaded",
-        "documents": len(state.documents),
-        "rules": len(state.kb.rules),
-        "facts": len(state.kb.facts),
-        "kb_version": state.kb.version,
-    }
 
 
 @router.post("/review/{item_id}", response_model=ReviewActionResponse)
@@ -239,6 +297,7 @@ def review_extracted_item(
     item_id: str,
     payload: ReviewActionRequest,
     request: Request,
+    admin: Annotated[UserRecord, Depends(require_admin)],
 ) -> ReviewActionResponse:
     """Accept, reject, or edit an extracted item in the human review queue."""
     state = _state(request)
@@ -265,4 +324,11 @@ def review_extracted_item(
     if payload.action in {"accept", "edit"}:
         state.review_queue.apply_to_store(state.kb)
     state.sessions.clear()
+    state.persist_kb_and_sync(
+        "review",
+        f"Review action '{payload.action}' on {item_id}",
+        route="/rules",
+        actor_id=admin.id,
+        actor_role="admin",
+    )
     return ReviewActionResponse(item=item, kb_version=state.kb.version)

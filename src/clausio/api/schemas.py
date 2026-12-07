@@ -110,6 +110,7 @@ class AskResponse(BaseModel):
     clarification_options: list[str] = Field(default_factory=list)
     session_facts: list[Fact] = Field(default_factory=list)
     query_text: str = ""
+    turn_id: str | None = None
 
 
 class ScenarioFactInput(BaseModel):

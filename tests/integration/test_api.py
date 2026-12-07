@@ -14,8 +14,16 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_api_full_endpoint_surface(tmp_path: Path) -> None:
-    app = create_app(preload_corpus=True)
+    app = create_app(preload_corpus=True, db_path=tmp_path / "api_surface.db")
     client = TestClient(app)
+
+    # Bootstrap initial Admin session
+    boot = client.post(
+        "/auth/bootstrap-admin",
+        json={"email": "admin@clausio.test", "name": "Admin", "password": "StrongPassword123!"},
+    )
+    assert boot.status_code in {200, 201}
+    assert boot.json()["user"]["role"] == "admin"
 
     # 1. Health & documents
     h = client.get("/health")
@@ -179,11 +187,13 @@ def test_api_full_endpoint_surface(tmp_path: Path) -> None:
     assert ev["llm_enabled"] is False
     assert len(ev.get("history", [])) >= 1
 
-    # 8. Workspace reset & reload samples
+    # 8. Delete document & Workspace reset (no demo loader)
+    del_doc = client.delete("/documents/custom_policy")
+    assert del_doc.status_code == 200
+    assert del_doc.json()["deleted"] is True
+
     rst = client.post("/workspace/reset")
     assert rst.status_code == 200 and len(client.get("/documents").json()) == 0
-    reloaded = client.post("/workspace/load-samples")
-    assert reloaded.status_code == 200 and reloaded.json()["documents"] == 3
 
 
 def test_cli_extract_ask_explain_and_eval() -> None:

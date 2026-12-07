@@ -7,14 +7,16 @@ import json
 import time
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from clausio.answer import compose_answer
+from clausio.api.deps import require_admin, require_user
 from clausio.api.schemas import AppSettings
 from clausio.api.state import ROOT, AppState
+from clausio.api.storage import UserRecord
 from clausio.question import compile_question
 
 router = APIRouter(tags=["eval-settings"])
@@ -126,34 +128,25 @@ def run_lightweight_gold_eval(state: AppState) -> dict[str, Any]:
         "scalability": saved_payload.get("scalability", []),
         "llm_enabled": False,
     }
-    state.eval_history.append(
-        {
-            "run": len(state.eval_history) + 1,
-            "timestamp": time.time(),
-            "overall_accuracy": result["overall_accuracy"],
-            "abstention_rate": result["abstention_rate_on_unanswerable"],
-            "mean_latency_ms": result["mean_latency_ms"],
-        }
-    )
-    result["history"] = state.eval_history[-10:]
-    state.eval_results = result
-    state.record_activity(
-        "eval",
-        f"Evaluation completed ({round(result['overall_accuracy'] * 100, 1)}% overall)",
-        "/eval",
-    )
+    state.save_eval_cache(result)
     return result
 
 
 @router.get("/activity")
-def get_activity(request: Request) -> list[dict[str, Any]]:
-    """Return recent real workspace events (most recent first)."""
+def get_activity(
+    request: Request,
+    user: Annotated[UserRecord, Depends(require_user)],
+) -> list[dict[str, Any]]:
+    """Return recent persisted workspace events scoped by user role (most recent first)."""
     state = _state(request)
-    return list(reversed(state.activity[-25:]))
+    return state.storage.list_activity(role=user.role, limit=25)
 
 
 @router.get("/eval/results")
-def get_eval_results(request: Request) -> dict[str, Any]:
+def get_eval_results(
+    request: Request,
+    _admin: Annotated[UserRecord, Depends(require_admin)],
+) -> dict[str, Any]:
     """Return latest cached evaluation metrics (or saved eval/reports/results.json if available)."""
     state = _state(request)
     if state.eval_results:
@@ -167,7 +160,9 @@ def get_eval_results(request: Request) -> dict[str, Any]:
 
 
 @router.get("/eval/report-pack.zip")
-def download_report_pack() -> StreamingResponse:
+def download_report_pack(
+    _admin: Annotated[UserRecord, Depends(require_admin)],
+) -> StreamingResponse:
     """Download evaluation CSV, JSON, LaTeX tables, failures.md, and 300-dpi PNG charts as a ZIP."""
     rep_dir = ROOT / "eval" / "reports"
     buf = io.BytesIO()
@@ -193,21 +188,38 @@ def download_report_pack() -> StreamingResponse:
 
 
 @router.post("/eval/run")
-def trigger_eval_run(request: Request) -> dict[str, Any]:
+def trigger_eval_run(
+    request: Request,
+    _admin: Annotated[UserRecord, Depends(require_admin)],
+) -> dict[str, Any]:
     """Execute evaluation over gold datasets and return updated metrics."""
     state = _state(request)
     return run_lightweight_gold_eval(state)
 
 
 @router.get("/settings", response_model=AppSettings)
-def get_settings(request: Request) -> AppSettings:
+def get_settings(
+    request: Request,
+    _admin: Annotated[UserRecord, Depends(require_admin)],
+) -> AppSettings:
     """Return current thresholds, dialogue flags, and LLM plug-in settings."""
     return _state(request).settings
 
 
 @router.put("/settings", response_model=AppSettings)
-def update_settings(payload: AppSettings, request: Request) -> AppSettings:
-    """Update runtime settings (LLM plug-in remains isolated from reasoning)."""
+def update_settings(
+    payload: AppSettings,
+    request: Request,
+    admin: Annotated[UserRecord, Depends(require_admin)],
+) -> AppSettings:
+    """Update runtime settings, persist to SQLite, and broadcast sync to active clients."""
     state = _state(request)
     state.settings = payload
+    state.persist_kb_and_sync(
+        "settings",
+        "Updated runtime inference & abstention settings",
+        route="/settings",
+        actor_id=admin.id,
+        actor_role="admin",
+    )
     return state.settings

@@ -3,8 +3,10 @@ import {
   BookOpen,
   Code2,
   FlaskConical,
+  History,
   Home,
   Keyboard,
+  LogOut,
   MessageSquare,
   Moon,
   PanelLeftClose,
@@ -12,8 +14,11 @@ import {
   Search,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Sun,
   UploadCloud,
+  UserCheck,
+  Users,
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useClausio } from '../context/ClausioContext'
@@ -29,21 +34,25 @@ interface NavItem {
   icon: ReactNode
 }
 
-const NAV_ITEMS: NavItem[] = [
+const ADMIN_NAV_ITEMS: NavItem[] = [
   { id: 'home', label: 'Home', shortcut: 'G H', icon: <Home className="h-4 w-4" /> },
-  { id: 'ask', label: 'Ask', shortcut: 'G A', icon: <MessageSquare className="h-4 w-4" /> },
+  { id: 'upload', label: 'Upload Docs', shortcut: 'G U', icon: <UploadCloud className="h-4 w-4" /> },
   { id: 'kb', label: 'Knowledge Base', shortcut: 'G K', icon: <BookOpen className="h-4 w-4" /> },
   { id: 'rules', label: 'Rule Studio', shortcut: 'G R', icon: <Code2 className="h-4 w-4" /> },
-  {
-    id: 'whatif',
-    label: 'What-If Simulator',
-    shortcut: 'G W',
-    icon: <FlaskConical className="h-4 w-4" />,
-  },
   { id: 'consistency', label: 'Consistency', shortcut: 'G C', icon: <ShieldAlert className="h-4 w-4" /> },
   { id: 'eval', label: 'Evaluation', shortcut: 'G E', icon: <BarChart3 className="h-4 w-4" /> },
-  { id: 'upload', label: 'Upload Docs', shortcut: 'G U', icon: <UploadCloud className="h-4 w-4" /> },
+  { id: 'ask', label: 'Ask & Verify', shortcut: 'G A', icon: <MessageSquare className="h-4 w-4" /> },
+  { id: 'whatif', label: 'What-If Simulator', shortcut: 'G W', icon: <FlaskConical className="h-4 w-4" /> },
+  { id: 'users', label: 'Users & Roles', shortcut: 'G N', icon: <Users className="h-4 w-4" /> },
   { id: 'settings', label: 'Settings', shortcut: 'G S', icon: <Settings className="h-4 w-4" /> },
+]
+
+const USER_NAV_ITEMS: NavItem[] = [
+  { id: 'home', label: 'Home', shortcut: 'G H', icon: <Home className="h-4 w-4" /> },
+  { id: 'ask', label: 'Ask & Verify', shortcut: 'G A', icon: <MessageSquare className="h-4 w-4" /> },
+  { id: 'whatif', label: 'What-If Simulator', shortcut: 'G W', icon: <FlaskConical className="h-4 w-4" /> },
+  { id: 'history', label: 'My History', shortcut: 'G M', icon: <History className="h-4 w-4" /> },
+  { id: 'account', label: 'Account', shortcut: 'G P', icon: <UserCheck className="h-4 w-4" /> },
 ]
 
 export function AppShell({
@@ -58,17 +67,24 @@ export function AppShell({
   const {
     theme,
     toggleTheme,
+    currentUser,
+    isAdmin,
+    logout,
     documents,
     selectedDocId,
     setSelectedDocId,
     kb,
+    askableSummary,
     settings,
+    syncRevision,
+    liveSynced,
     setCommandOpen,
     shortcutsOpen,
     setShortcutsOpen,
   } = useClausio()
 
   const [collapsed, setCollapsed] = useState(false)
+  const navItems = isAdmin ? ADMIN_NAV_ITEMS : USER_NAV_ITEMS
 
   // Global keyboard shortcuts: Cmd/Ctrl+K, '/', '?', and 'G + key' navigation
   useEffect(() => {
@@ -122,20 +138,26 @@ export function AppShell({
       if (gPrefix) {
         gPrefix = false
         window.clearTimeout(gTimer)
-        const map: Record<string, RouteKey> = {
+        const baseMap: Record<string, RouteKey> = {
           h: 'home',
           a: 'ask',
+          w: 'whatif',
+          m: 'history',
+          p: 'account',
+        }
+        const adminMap: Record<string, RouteKey> = {
           k: 'kb',
           r: 'rules',
-          w: 'whatif',
           c: 'consistency',
           e: 'eval',
           u: 'upload',
+          n: 'users',
           s: 'settings',
         }
-        if (map[k]) {
+        const targetRoute = baseMap[k] ?? (isAdmin ? adminMap[k] : undefined)
+        if (targetRoute) {
           e.preventDefault()
-          onNavigate(map[k])
+          onNavigate(targetRoute)
         }
       }
     }
@@ -144,7 +166,7 @@ export function AppShell({
       window.removeEventListener('keydown', onKeyDown)
       window.clearTimeout(gTimer)
     }
-  }, [onNavigate, setCommandOpen, setShortcutsOpen])
+  }, [onNavigate, setCommandOpen, setShortcutsOpen, isAdmin])
 
   const docOptions = [
     { value: 'all', label: `All documents (${documents.length})` },
@@ -152,6 +174,7 @@ export function AppShell({
   ]
 
   const llmEnabled = Boolean(settings?.llm?.enabled)
+  const kbVersion = kb?.version ?? askableSummary?.version ?? 0
 
   return (
     <div className="flex min-h-screen bg-[var(--bg)] text-[var(--text-1)]">
@@ -159,22 +182,17 @@ export function AppShell({
       <aside
         aria-label="Primary navigation"
         className={`sticky top-0 flex h-screen shrink-0 flex-col justify-between border-r border-[var(--border)] bg-[var(--surface-1)] transition-all duration-200 ${
-          collapsed ? 'w-16' : 'w-[232px]'
+          collapsed ? 'w-16' : 'w-[238px]'
         }`}
       >
-        <div>
+        <div className="overflow-y-auto">
           <div className="flex h-14 items-center justify-between border-b border-[var(--border)] px-3.5">
             <button
               type="button"
               onClick={() => onNavigate('home')}
               className="flex items-center gap-2.5 cursor-pointer"
             >
-              <svg
-                viewBox="0 0 28 28"
-                className="h-7 w-7 shrink-0"
-                aria-hidden="true"
-                fill="none"
-              >
+              <svg viewBox="0 0 28 28" className="h-7 w-7 shrink-0" aria-hidden="true" fill="none">
                 <path
                   d="M14 2L24.5 8V20L14 26L3.5 20V8L14 2Z"
                   stroke="var(--accent)"
@@ -189,9 +207,14 @@ export function AppShell({
                 />
               </svg>
               {!collapsed && (
-                <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--text-1)]">
-                  Clausio
-                </span>
+                <div className="text-left">
+                  <span className="block text-[15px] font-semibold tracking-[-0.02em] text-[var(--text-1)]">
+                    Clausio
+                  </span>
+                  <span className="block font-mono text-[10px] uppercase tracking-wider text-[var(--accent)]">
+                    {isAdmin ? 'Admin Studio' : 'User Portal'}
+                  </span>
+                </div>
               )}
             </button>
             <button
@@ -209,7 +232,7 @@ export function AppShell({
           </div>
 
           <nav className="space-y-1 p-2.5">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const active = route === item.id
               return (
                 <button
@@ -239,38 +262,78 @@ export function AppShell({
           </nav>
         </div>
 
-        {/* Bottom status & LLM indicator (no Upgrade/Pro or user avatar) */}
+        {/* Bottom status + account quick actions */}
         <div className="space-y-2 border-t border-[var(--border)] p-3">
           {!collapsed ? (
             <>
-              <div
-                className={`flex items-center justify-between rounded-[8px] border px-2.5 py-1.5 text-[11px] font-medium ${
-                  llmEnabled
-                    ? 'border-[var(--warning)]/35 bg-[var(--warning-soft)] text-[var(--warning)]'
-                    : 'border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-3)]'
-                }`}
+              {isAdmin && (
+                <div
+                  className={`flex items-center justify-between rounded-[8px] border px-2.5 py-1.5 text-[11px] font-medium ${
+                    llmEnabled
+                      ? 'border-[var(--warning)]/35 bg-[var(--warning-soft)] text-[var(--warning)]'
+                      : 'border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-3)]'
+                  }`}
+                >
+                  <span>{llmEnabled ? 'LLM: On, rephrase only' : 'LLM: Off'}</span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => onNavigate('account')}
+                className="flex w-full items-center justify-between rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-2 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
               >
-                <span>{llmEnabled ? 'LLM: On, rephrase only' : 'LLM: Off'}</span>
-              </div>
+                <div className="min-w-0">
+                  <p className="truncate text-[12px] font-medium text-[var(--text-1)]">
+                    {currentUser?.name}
+                  </p>
+                  <p className="truncate font-mono text-[10px] text-[var(--text-3)]">
+                    {currentUser?.email}
+                  </p>
+                </div>
+                <Badge tone={isAdmin ? 'accent' : 'info'}>
+                  {isAdmin ? 'Admin' : 'User'}
+                </Badge>
+              </button>
+
               <div className="flex items-center justify-between px-1 font-mono text-[11px] text-[var(--text-3)]">
-                <span>v0.1.0</span>
                 <span className="inline-flex items-center gap-1.5 text-[var(--text-2)]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" /> Offline Ready
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      liveSynced ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
+                    }`}
+                  />
+                  {liveSynced ? `Synced · rev v${syncRevision}` : 'Syncing…'}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  aria-label="Sign out"
+                  title="Sign out"
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[var(--text-3)] hover:bg-[var(--surface-2)] hover:text-[var(--danger)] cursor-pointer"
+                >
+                  <LogOut className="h-3 w-3" />
+                  Out
+                </button>
               </div>
             </>
           ) : (
             <div className="flex flex-col items-center gap-2">
               <span
-                title={llmEnabled ? 'LLM: On, rephrase only' : 'LLM: Off'}
+                title={liveSynced ? `Synced · rev v${syncRevision}` : 'Syncing…'}
                 className={`h-2 w-2 rounded-full ${
-                  llmEnabled ? 'bg-[var(--warning)]' : 'bg-[var(--text-3)]'
+                  liveSynced ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
                 }`}
               />
-              <span
-                title="Offline Ready"
-                className="h-2 w-2 rounded-full bg-[var(--success)]"
-              />
+              <button
+                type="button"
+                onClick={() => void logout()}
+                title="Sign out"
+                aria-label="Sign out"
+                className="rounded p-1 text-[var(--text-3)] hover:text-[var(--danger)] cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
         </div>
@@ -278,7 +341,6 @@ export function AppShell({
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Glass TopBar (no avatar) */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b glass-surface px-4 md:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <button
@@ -288,7 +350,11 @@ export function AppShell({
             >
               <span className="flex items-center gap-2 truncate">
                 <Search className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">Search clauses, concepts, rules, or ask...</span>
+                <span className="truncate">
+                  {isAdmin
+                    ? 'Search clauses, concepts, rules, or ask...'
+                    : 'Search workspace topics, documents, or ask...'}
+                </span>
               </span>
               <kbd className="rounded bg-[var(--surface-3)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-2)]">
                 Ctrl K
@@ -296,7 +362,7 @@ export function AppShell({
             </button>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <Select
               value={selectedDocId}
               onValueChange={setSelectedDocId}
@@ -304,9 +370,22 @@ export function AppShell({
               ariaLabel="Filter workspace document scope"
               className="hidden sm:inline-flex"
             />
-            <Badge tone="neutral" mono>
-              KB v{kb?.version ?? 0}
+            <Badge tone={liveSynced ? 'success' : 'warning'} mono className="hidden md:inline-flex">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  liveSynced ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
+                }`}
+              />
+              rev v{syncRevision} · KB v{kbVersion}
             </Badge>
+            <button
+              type="button"
+              onClick={() => onNavigate('account')}
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-2)] hover:border-[var(--border-strong)] hover:text-[var(--text-1)] cursor-pointer"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>{currentUser?.name}</span>
+            </button>
             <button
               type="button"
               onClick={() => setShortcutsOpen(true)}
@@ -338,7 +417,7 @@ export function AppShell({
         open={shortcutsOpen}
         onOpenChange={setShortcutsOpen}
         title="Keyboard Shortcuts"
-        description="Keyboard-first controls across all Clausio reasoning workspaces."
+        description="Keyboard-first controls across all Clausio workspaces."
         maxWidth="max-w-md"
       >
         <div className="space-y-2 text-[13px]">
@@ -346,10 +425,14 @@ export function AppShell({
             ['Ctrl / Cmd + K', 'Open Command Palette'],
             ['/', 'Focus Ask input box'],
             ['?', 'Open this shortcuts reference'],
-            ['G then H / A / K', 'Home / Ask / Knowledge Base'],
-            ['G then R / W / C', 'Rule Studio / What-If / Consistency'],
-            ['G then E / U / S', 'Evaluation / Upload / Settings'],
-            ['A / E / R / J / K', 'Review Queue: Accept / Edit / Reject / Next / Prev'],
+            ['G then H / A / W', 'Home / Ask / What-If'],
+            ['G then M / P', 'My History / Account & Security'],
+            ...(isAdmin
+              ? [
+                  ['G then K / R / C', 'Knowledge Base / Rule Studio / Consistency'],
+                  ['G then E / U / N / S', 'Evaluation / Upload / Users / Settings'],
+                ]
+              : []),
           ].map(([keys, desc]) => (
             <div
               key={keys}

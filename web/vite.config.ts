@@ -7,7 +7,10 @@ function apiProxyTarget(target: string) {
     target,
     changeOrigin: true,
     bypass(req: { method?: string; url?: string; headers: { accept?: string } }) {
-      // Browser navigation / F5 refresh sends Accept: text/html -> serve SPA index.html
+      // Never intercept OAuth browser redirects or SSE stream; bypass SPA HTML reloads for UI routes
+      if (req.url?.startsWith('/auth/oauth/') || req.url?.startsWith('/events/')) {
+        return undefined
+      }
       if (
         req.method === 'GET' &&
         req.headers.accept?.includes('text/html') &&
@@ -22,6 +25,10 @@ function apiProxyTarget(target: string) {
 
 const PROXY_PATHS = [
   '/health',
+  '/auth',
+  '/admin',
+  '/events',
+  '/history',
   '/documents',
   '/kb',
   '/rules',

@@ -14,6 +14,7 @@ import {
   Send,
   ShieldAlert,
   Sparkles,
+  Star,
   Trash2,
   X,
   XCircle,
@@ -75,7 +76,16 @@ export function AskPage({
   onClearPrefill?: () => void
   onNavigate: (r: RouteKey) => void
 }) {
-  const { kb, selectedDocId, openSourceViewer, pushToast, refreshWorkspace } = useClausio()
+  const {
+    isAdmin,
+    kb,
+    askableSummary,
+    documents,
+    selectedDocId,
+    openSourceViewer,
+    pushToast,
+    refreshWorkspace,
+  } = useClausio()
   const [sessionId, setSessionId] = useState('default')
   const [mode, setMode] = useState<AskModeChip>('auto')
   const [input, setInput] = useState('')
@@ -93,7 +103,23 @@ export function AskPage({
   const lastPrefillRef = useRef<string>('')
   const reduced = useReducedMotion()
 
-  const askableConcepts = (kb?.concepts || []).filter((c) => c.askable)
+  const askableConcepts = (kb?.concepts ?? askableSummary?.askable_concepts ?? []).filter((c) => c.askable)
+  const [starredIds, setStarredIds] = useState<Record<string, boolean>>({})
+
+  const suggestedPrompts = (
+    kb?.rules.map((r) => r.head.predicate) ??
+    askableSummary?.active_goal_predicates ??
+    []
+  )
+    .filter((v, i, arr) => arr.indexOf(v) === i)
+    .slice(0, 4)
+    .map((pred) => {
+      const label =
+        (kb?.concepts ?? askableSummary?.askable_concepts ?? []).find(
+          (c) => (c.predicate || c.id) === pred,
+        )?.label || pred.replace(/_/g, ' ')
+      return `What are the rules for ${label.toLowerCase()}?`
+    })
 
   const submitQuestion = async (rawQ: string) => {
     const trimmed = rawQ.trim()
@@ -201,21 +227,24 @@ export function AskPage({
                 Every non-abstained response displays its formal rule steps, bound values, confidence breakdown, and clickable source clause citations.
               </p>
               <div className="mt-4 flex flex-wrap gap-2">
-                {[
-                  'Am I eligible for the End-Semester Exam with 68% attendance and approved Medical Leave?',
-                  'Why can I not register for 28 credits with a CGPA of 8.20?',
-                  'What do I need to access a High-Risk Wet/Hardware Lab during weekday hours?',
-                  'Which bank account number should tuition fees be wired to?',
-                ].map((sample) => (
-                  <button
-                    key={sample}
-                    type="button"
-                    onClick={() => void submitQuestion(sample)}
-                    className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-1.5 text-left text-[12px] text-[var(--text-2)] hover:border-[var(--border-strong)] hover:text-[var(--text-1)] cursor-pointer"
-                  >
-                    {sample}
-                  </button>
-                ))}
+                {suggestedPrompts.length > 0 ? (
+                  suggestedPrompts.map((sample) => (
+                    <button
+                      key={sample}
+                      type="button"
+                      onClick={() => void submitQuestion(sample)}
+                      className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-1.5 text-left text-[12px] text-[var(--text-2)] hover:border-[var(--border-strong)] hover:text-[var(--text-1)] cursor-pointer"
+                    >
+                      {sample}
+                    </button>
+                  ))
+                ) : (
+                  <p className="text-[12px] text-[var(--text-3)]">
+                    {documents.length === 0
+                      ? 'No documents loaded yet. Ask an administrator to upload policy documents.'
+                      : 'Type any regulatory question or querylang expression below to begin reasoning.'}
+                  </p>
+                )}
               </div>
             </div>
           )}
@@ -316,9 +345,11 @@ export function AskPage({
                       <span>
                         No grounded rule or clause matched this query cleanly — Clausio abstains rather than guessing.
                       </span>
-                      <Button size="sm" variant="secondary" onClick={() => onNavigate('rules')}>
-                        Add a rule
-                      </Button>
+                      {isAdmin && (
+                        <Button size="sm" variant="secondary" onClick={() => onNavigate('rules')}>
+                          Add a rule
+                        </Button>
+                      )}
                     </div>
                   )}
 
@@ -459,6 +490,52 @@ export function AskPage({
                     >
                       <Copy className="h-3.5 w-3.5" /> Copy
                     </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        const md = [
+                          `# Verified Reasoning Proof`,
+                          `**Question:** ${turn.question}`,
+                          `**Verdict:** ${c.verdict} (${(c.confidence.score * 100).toFixed(0)}% confidence)`,
+                          `**Answer:** ${c.one_line_answer}`,
+                          '',
+                          '## Reasoning Steps',
+                          ...c.step_by_step_reasoning.map((s, idx) => `${idx + 1}. ${s}`),
+                          '',
+                          '## Citations',
+                          ...c.citations.map((cit) => `- ${cit.doc_id} · Cl. ${cit.clause_id} (p.${cit.page}): ${cit.span_text}`),
+                        ].join('\n')
+                        const blob = new Blob([md], { type: 'text/markdown' })
+                        const url = URL.createObjectURL(blob)
+                        const a = document.createElement('a')
+                        a.href = url
+                        a.download = `clausio_proof_${turn.id}.md`
+                        a.click()
+                        URL.revokeObjectURL(url)
+                      }}
+                    >
+                      <Download className="h-3.5 w-3.5" /> Export MD
+                    </Button>
+                    {turn.response.turn_id && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={async () => {
+                          const tid = turn.response.turn_id!
+                          const res = await api.toggleHistoryBookmark(tid)
+                          setStarredIds((prev) => ({ ...prev, [tid]: res.bookmarked }))
+                          void refreshWorkspace(true)
+                        }}
+                      >
+                        <Star
+                          className={`h-3.5 w-3.5 ${
+                            starredIds[turn.response.turn_id] ? 'fill-[var(--warning)] text-[var(--warning)]' : ''
+                          }`}
+                        />
+                        {starredIds[turn.response.turn_id] ? 'Saved' : 'Save'}
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"

@@ -23,7 +23,7 @@ import type { RequirementResult, WhatIfResponse } from '../types/clausio'
 type ScenarioState = Record<string, number | boolean | string>
 
 export function WhatIfPage() {
-  const { kb, openSourceViewer, pushToast } = useClausio()
+  const { kb, askableSummary, documents, openSourceViewer, pushToast } = useClausio()
   const [goalPred, setGoalPred] = useState('exam_eligible')
   const [targetOutcome, setTargetOutcome] = useState('yes')
   const [scenario, setScenario] = useState<ScenarioState>({
@@ -48,16 +48,18 @@ export function WhatIfPage() {
   const [reqRes, setReqRes] = useState<RequirementResult | null>(null)
 
   const goalOptions = useMemo(() => {
-    const preds = Array.from(new Set((kb?.rules || []).map((r) => r.head.predicate)))
-    return (preds.length > 0 ? preds : ['exam_eligible', 'scholarship_eligible', 'max_credits']).map(
-      (p) => ({ value: p, label: p }),
+    const preds = Array.from(
+      new Set(kb?.rules.map((r) => r.head.predicate) ?? askableSummary?.active_goal_predicates ?? []),
     )
-  }, [kb])
+    return (preds.length > 0 ? preds : ['exam_eligible']).map((p) => ({ value: p, label: p }))
+  }, [kb, askableSummary])
 
-  // Auto-generate controls from KB ontology askable concepts
+  // Auto-generate controls from KB ontology askable concepts (Admin) or /kb/askable (User)
   const askableControls = useMemo(() => {
-    return (kb?.concepts || []).filter((c) => c.askable).slice(0, 12)
-  }, [kb])
+    return (kb?.concepts ?? askableSummary?.askable_concepts ?? [])
+      .filter((c) => c.askable)
+      .slice(0, 12)
+  }, [kb, askableSummary])
 
   const numericAskable = useMemo(
     () =>
@@ -104,9 +106,9 @@ export function WhatIfPage() {
   }
 
   useEffect(() => {
-    if (kb) void runSimulation()
+    if ((kb || askableSummary) && documents.length > 0) void runSimulation()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kb])
+  }, [kb, askableSummary, documents.length])
 
   const runRequirement = async () => {
     try {

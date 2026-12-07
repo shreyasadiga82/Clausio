@@ -18,8 +18,16 @@ def test_e2e_upload_reason_whatif_consistency_and_web_bundle(tmp_path: Path) -> 
     html = dist_index.read_text(encoding="utf-8")
     assert "Clausio" in html
 
-    # 2. Full E2E flow via FastAPI app
-    client = TestClient(create_app(preload_corpus=False))
+    # 2. Full E2E flow via FastAPI app with empty persistent store & Auth
+    client = TestClient(create_app(preload_corpus=False, db_path=tmp_path / "e2e.db"))
+    assert client.get("/documents").status_code == 401
+    boot = client.post(
+        "/auth/bootstrap-admin",
+        json={"email": "admin@clausio.test", "name": "Admin", "password": "StrongPassword123!"},
+    )
+    assert boot.status_code in {200, 201}
+    assert len(client.get("/documents").json()) == 0
+
     policy_txt = tmp_path / "e2e_grant.txt"
     policy_txt.write_text(
         "# Research Grant Policy\n"

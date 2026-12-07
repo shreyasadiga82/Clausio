@@ -13,6 +13,9 @@ FORBIDDEN_UI_STRINGS = [
     "clausio pro",
     "upgrade to pro",
     "smarter. stronger. clausio",
+    "load sample documents",
+    "load the sample documents",
+    "reload sample corpus",
     "https://fonts.googleapis.com",
     "https://fonts.gstatic.com",
 ]

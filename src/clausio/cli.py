@@ -246,7 +246,7 @@ def run_eval_cmd() -> None:
     from clausio.api.routes.eval_settings import run_lightweight_gold_eval
     from clausio.api.state import AppState
 
-    state = AppState(preload_corpus=True)
+    state = AppState(preload_corpus=True, require_auth=False, db_path=":memory:")
     res = run_lightweight_gold_eval(state)
     console.print(json.dumps(res, indent=2))
 

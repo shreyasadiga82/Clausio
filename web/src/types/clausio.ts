@@ -161,6 +161,7 @@ export interface AskResponse {
   clarification_options: string[]
   session_facts: Fact[]
   query_text: string
+  turn_id?: string | null
 }
 
 export interface ExtractedItem {
@@ -309,4 +310,75 @@ export interface AppSettings {
     model: string
     timeout_seconds: number
   }
+}
+
+export type UserRole = 'admin' | 'user'
+
+export interface AuthUser {
+  id: string
+  email: string
+  name: string
+  role: UserRole
+  email_verified: boolean
+  avatar_url?: string | null
+  created_at: number
+  oauth_providers?: string[]
+}
+
+export interface AuthProvidersStatus {
+  smtp_configured: boolean
+  google_configured: boolean
+  github_configured: boolean
+}
+
+export interface AuthStatus {
+  authenticated: boolean
+  bootstrap_admin_required: boolean
+  user: AuthUser | null
+  providers: AuthProvidersStatus
+  workspace_revision: number
+  kb_version: number
+}
+
+export interface QAHistoryItem {
+  id: string
+  user_id: string
+  session_id: string
+  question: string
+  verdict: string
+  confidence: number
+  answer_card: AnswerCard
+  query_text: string
+  bookmarked: boolean
+  created_at: number
+}
+
+export interface AskableConcept {
+  id: string
+  label: string
+  askable: boolean
+  value_type: string
+  unit?: string | null
+  predicate?: string | null
+  synonyms: string[]
+  active: boolean
+}
+
+export interface AskableSummary {
+  version: number
+  documents_count: number
+  rules_count: number
+  facts_count: number
+  sync_revision: number
+  active_goal_predicates: string[]
+  askable_concepts: AskableConcept[]
+}
+
+export interface SyncEventPayload {
+  event: string
+  revision: number
+  kb_version: number
+  kind: string
+  summary: string
+  timestamp: number
 }

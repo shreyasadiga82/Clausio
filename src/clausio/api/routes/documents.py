@@ -7,10 +7,12 @@ import tempfile
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 
+from clausio.api.deps import require_admin, require_user
 from clausio.api.schemas import DocumentSummary, DocumentUploadResponse
 from clausio.api.state import AppState
+from clausio.api.storage import UserRecord
 from clausio.ingest import Document
 
 router = APIRouter(tags=["documents"])
@@ -21,7 +23,10 @@ def _state(request: Request) -> AppState:
 
 
 @router.get("/documents", response_model=list[DocumentSummary])
-def list_documents(request: Request) -> list[DocumentSummary]:
+def list_documents(
+    request: Request,
+    _user: Annotated[UserRecord, Depends(require_user)],
+) -> list[DocumentSummary]:
     """List all ingested documents in the current workspace."""
     state = _state(request)
     return [
@@ -38,7 +43,11 @@ def list_documents(request: Request) -> list[DocumentSummary]:
 
 
 @router.get("/documents/{doc_id}", response_model=Document)
-def get_document(doc_id: str, request: Request) -> Document:
+def get_document(
+    doc_id: str,
+    request: Request,
+    _user: Annotated[UserRecord, Depends(require_user)],
+) -> Document:
     """Return full clause tree, tables, and warnings for a specific document."""
     state = _state(request)
     doc = state.documents.get(doc_id)
@@ -51,6 +60,7 @@ def get_document(doc_id: str, request: Request) -> Document:
 async def upload_document(
     request: Request,
     file: Annotated[UploadFile, File(...)],
+    admin: Annotated[UserRecord, Depends(require_admin)],
 ) -> DocumentUploadResponse:
     """Upload a DOCX, PDF, or TXT document, ingest it, and run declarative extraction."""
     state = _state(request)
@@ -67,10 +77,23 @@ async def upload_document(
         tmp_path = Path(tmpdir) / filename
         with tmp_path.open("wb") as out:
             shutil.copyfileobj(file.file, out)
-        doc, report = state.ingest_and_extract(tmp_path, doc_id=doc_id)
+        doc, report = state.ingest_and_extract(tmp_path, doc_id=doc_id, uploaded_by=admin.id)
 
     return DocumentUploadResponse(
         document=doc,
         extraction=report,
         kb_version=state.kb.version,
     )
+
+
+@router.delete("/documents/{doc_id}")
+def delete_document(
+    doc_id: str,
+    request: Request,
+    admin: Annotated[UserRecord, Depends(require_admin)],
+) -> dict[str, object]:
+    """Delete a document and its provenance-linked facts, rules, and review items."""
+    state = _state(request)
+    if not state.delete_document(doc_id, actor_id=admin.id):
+        raise HTTPException(status_code=404, detail=f"Document '{doc_id}' not found")
+    return {"deleted": True, "doc_id": doc_id, "kb_version": state.kb.version}

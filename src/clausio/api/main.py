@@ -7,11 +7,13 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from clausio.api.routes import documents, eval_settings, kb, qa
+from clausio.api.routes import auth, documents, eval_settings, kb, qa
 from clausio.api.state import AppState
 
 logger = logging.getLogger("clausio.api")
@@ -22,26 +24,53 @@ if not logger.handlers:
     logger.setLevel(logging.INFO)
 
 
-def create_app(*, preload_corpus: bool = True) -> FastAPI:
+def create_app(
+    *,
+    preload_corpus: bool = False,
+    require_auth: bool = True,
+    db_path: Path | str | None = None,
+) -> FastAPI:
     """Create and configure the Clausio FastAPI application."""
+    shared_state = AppState(
+        preload_corpus=preload_corpus,
+        require_auth=require_auth,
+        db_path=db_path,
+    )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        application.state.clausio = AppState(preload_corpus=preload_corpus)
+        if getattr(application.state, "clausio", None) is None:
+            application.state.clausio = shared_state
         yield
 
     application = FastAPI(
         title="Clausio API",
-        version="0.1.0",
-        description="Explainable Document Question Answering via Knowledge Bases and Logical Inference (zero core NLP/RAG).",
+        version="0.2.0",
+        description=(
+            "Explainable Document Question Answering via Knowledge Bases and Logical Inference "
+            "(zero core NLP/RAG, role-separated Admin/User workspace with SQLite + SSE sync)."
+        ),
         lifespan=lifespan,
     )
-    # Initialize state eagerly for TestClient/import safety if lifespan not triggered
-    application.state.clausio = AppState(preload_corpus=preload_corpus)
+    application.state.clausio = shared_state
+
+    allowed_origins = list(
+        {
+            shared_state.auth_config.public_url.rstrip("/"),
+            "http://127.0.0.1:5173",
+            "http://localhost:5173",
+            "http://127.0.0.1:5179",
+            "http://localhost:5179",
+            "http://127.0.0.1:4173",
+            "http://localhost:4173",
+            "http://127.0.0.1:8000",
+            "http://localhost:8000",
+        }
+    )
 
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=allowed_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -72,9 +101,13 @@ def create_app(*, preload_corpus: bool = True) -> FastAPI:
             "documents": len(state.documents),
             "rules": len(state.kb.rules),
             "facts": len(state.kb.facts),
+            "kb_version": state.kb.version,
+            "workspace_revision": state.sync.revision,
             "llm_enabled": state.settings.llm.enabled,
+            "require_auth": state.require_auth,
         }
 
+    application.include_router(auth.router)
     application.include_router(documents.router)
     application.include_router(kb.router)
     application.include_router(qa.router)
@@ -82,7 +115,4 @@ def create_app(*, preload_corpus: bool = True) -> FastAPI:
     return application
 
 
-# Import Any cleanly for middleware typing
-from typing import Any  # noqa: E402
-
-app = create_app(preload_corpus=True)
+app = create_app(preload_corpus=False, require_auth=True)
