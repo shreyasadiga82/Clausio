@@ -114,6 +114,7 @@ export function UploadPage({ onNavigate }: { onNavigate: (r: RouteKey) => void }
             disabled={uploading}
             onChange={(e) => {
               const f = e.target.files?.[0]
+              e.target.value = ''
               if (f) void processFile(f)
             }}
           />

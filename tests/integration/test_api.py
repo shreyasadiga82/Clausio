@@ -97,6 +97,14 @@ def test_api_full_endpoint_surface(tmp_path: Path) -> None:
     ).json()
     assert ask_ql["answer_card"]["verdict"] == "yes"
 
+    # Retract session fact cleanly
+    ret = client.post(
+        "/ask/session/s_api/retract",
+        json={"predicate": "attendance"},
+    )
+    assert ret.status_code == 200
+    assert all(f["predicate"] != "attendance" for f in ret.json()["session_facts"])
+
     # 5. What-If, Explain, Requirement, Consistency
     wi = client.post(
         "/whatif",
@@ -186,9 +194,25 @@ def test_cli_extract_ask_explain_and_eval() -> None:
     assert r_ext.exit_code == 0
     assert "Extraction Report" in r_ext.stdout
 
-    r_ask = runner.invoke(app=cli_app, args=["ask", "What is the re-evaluation fee?"])
+    r_ask = runner.invoke(
+        app=cli_app,
+        args=[
+            "ask",
+            "What is the re-evaluation fee?",
+            "--rules",
+            str(ROOT / "rules" / "corpus_bridge.rl"),
+        ],
+    )
     assert r_ask.exit_code == 0
     assert "Clausio Answer" in r_ask.stdout
 
     r_exp = runner.invoke(app=cli_app, args=["explain", "exam_eligible", "--mode", "abduce"])
     assert r_exp.exit_code == 0
+
+    r_val = runner.invoke(app=cli_app, args=["validate", str(ROOT / "rules" / "corpus_bridge.rl")])
+    assert r_val.exit_code == 0
+    assert "Valid: True" in r_val.stdout
+
+    r_con = runner.invoke(app=cli_app, args=["consistency"])
+    assert r_con.exit_code == 0
+    assert "Consistency Report" in r_con.stdout

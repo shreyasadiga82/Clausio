@@ -141,6 +141,55 @@ def test_playwright_all_screens_dark_and_light_screenshots() -> None:
                 overflow = page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
                 assert not overflow, f"Horizontal overflow at {vw}x{vh}"
 
+            # Deep interactive verification at 1440x900
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.goto(f"http://127.0.0.1:{web_port}/", wait_until="networkidle")
+            page.locator("section button:has-text('End-Semester')").first.click()
+            page.wait_for_selector("text=Reasoning Steps", timeout=8000)
+            page.wait_for_timeout(300)
+            # Ensure StrictMode does NOT duplicate the hero prefill submission
+            assert page.locator("text=Reasoning Steps").count() == 1
+
+            # Verify Ask interactive drawer, proof node, exceptions, fact retraction, clarification, and abstention
+            page.locator("button:has-text('Show proof tree')").click()
+            page.wait_for_selector("[role='tree']", timeout=4000)
+            page.locator("[role='treeitem']").first.click()
+            assert page.locator("text=Selected Node").is_visible()
+
+            page.locator("button:has-text('Exceptions Considered')").click()
+            assert page.locator("text=defeated").first.is_visible()
+
+            page.locator("button:has-text('Cl. 4.3')").first.click()
+            page.wait_for_selector("#clausio-highlighted-clause", timeout=5000)
+            page.locator("button[aria-label='Close drawer']").click()
+
+            # Retract fact from Inspector Facts tab
+            page.locator("[role='tab']:has-text('Facts')").click()
+            page.locator("button[aria-label^='Retract']").first.click()
+            page.wait_for_timeout(300)
+
+            # KB Explorer graph + tabs + Open Source Clause
+            page.goto(f"http://127.0.0.1:{web_port}/kb", wait_until="networkidle")
+            page.wait_for_selector("[aria-label='Knowledge graph canvas'] canvas", timeout=8000)
+            page.get_by_role("button", name="Hierarchy", exact=True).click()
+            page.get_by_role("button", name="Force", exact=True).click()
+            assert page.locator("button:has-text('Open Source Clause')").is_visible()
+
+            # Rule Studio tester
+            page.goto(f"http://127.0.0.1:{web_port}/rules", wait_until="networkidle")
+            page.wait_for_selector(".cm-editor", timeout=8000)
+            page.locator("button:has-text('Run Test Query')").click()
+            page.wait_for_selector("text=answer: true", timeout=8000)
+
+            # WhatIf compare + Requirement solver
+            page.goto(f"http://127.0.0.1:{web_port}/whatif", wait_until="networkidle")
+            page.wait_for_selector("text=Simulation Verdict", timeout=8000)
+            page.locator("button:has-text('Pin & Compare')").click()
+            assert page.locator("text=Scenario A vs Current").is_visible()
+            page.locator("[role='tab']:has-text('Requirement Solver')").click()
+            page.locator("button:has-text('Solve Bounds')").click()
+            page.wait_for_selector("text=Solved requirement", timeout=8000)
+
             assert not page_errors, f"Uncaught page errors: {page_errors}"
             assert not console_errors, f"Browser console errors: {console_errors}"
             browser.close()

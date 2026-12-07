@@ -60,6 +60,15 @@ export function RuleStudioPage({ initialRuleId }: { initialRuleId?: string | nul
     void loadStudio()
   }, [loadStudio])
 
+  useEffect(() => {
+    if (!initialRuleId) return
+    setSelectedRuleId(initialRuleId)
+    const found = rules.find((r) => r.id === initialRuleId)
+    if (found) {
+      setTestGoal(`?- ${found.head.predicate}(me, Out).`)
+    }
+  }, [initialRuleId, rules])
+
   const predicates = Array.from(
     new Set((kb?.concepts || []).map((c) => c.predicate || c.id)),
   )

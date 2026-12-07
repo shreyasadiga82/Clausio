@@ -15,9 +15,10 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
+  X,
   XCircle,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { RouteKey } from '../components/CommandPalette'
 import { ProofTreeView } from '../components/ProofTreeView'
@@ -89,6 +90,7 @@ export function AskPage({
   const [newFactVal, setNewFactVal] = useState('72')
   const [expandedExceptions, setExpandedExceptions] = useState<Record<string, boolean>>({})
   const [clarValues, setClarValues] = useState<Record<string, string>>({})
+  const lastPrefillRef = useRef<string>('')
   const reduced = useReducedMotion()
 
   const askableConcepts = (kb?.concepts || []).filter((c) => c.askable)
@@ -133,11 +135,11 @@ export function AskPage({
   }
 
   useEffect(() => {
-    if (prefillQuestion && prefillQuestion.trim()) {
-      const q = prefillQuestion
-      onClearPrefill?.()
-      void submitQuestion(q)
-    }
+    const q = prefillQuestion?.trim() || ''
+    if (!q || lastPrefillRef.current === q) return
+    lastPrefillRef.current = q
+    onClearPrefill?.()
+    void submitQuestion(q)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefillQuestion])
 
@@ -162,9 +164,11 @@ export function AskPage({
               size="sm"
               variant="ghost"
               onClick={() => {
+                lastPrefillRef.current = ''
                 setSessionId(`s_${Date.now()}`)
                 setTurns([])
                 setSessionFacts([])
+                setAttachedFacts([])
                 setActiveTurnId(null)
               }}
             >
@@ -546,9 +550,15 @@ export function AskPage({
                 {attachedFacts.length > 0 && (
                   <div className="flex flex-wrap gap-1 pt-1">
                     {attachedFacts.map((af, idx) => (
-                      <Badge key={idx} tone="accent" mono>
-                        {af.predicate}={af.value}
-                      </Badge>
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setAttachedFacts((prev) => prev.filter((_, i) => i !== idx))}
+                        className="inline-flex items-center gap-1 rounded-[8px] border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[11px] text-[var(--accent)] cursor-pointer"
+                        title="Remove attached fact"
+                      >
+                        {af.predicate}={af.value} <X className="h-3 w-3" />
+                      </button>
                     ))}
                   </div>
                 )}
@@ -658,11 +668,32 @@ export function AskPage({
                     {sessionFacts.map((f) => (
                       <div
                         key={f.id}
-                        className="flex items-center justify-between rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 font-mono"
+                        className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 font-mono"
                       >
                         <span className="truncate text-[var(--text-1)]">
                           {f.predicate}({f.args.map((a) => a.value ?? a.name).join(', ')}) = {f.truth}
                         </span>
+                        <button
+                          type="button"
+                          aria-label={`Retract ${f.predicate}`}
+                          title="Retract fact from session"
+                          onClick={async () => {
+                            try {
+                              const res = await api.retractFact(sessionId, f.predicate)
+                              setSessionFacts(res.session_facts || [])
+                              pushToast({ title: `Retracted ${f.predicate}`, variant: 'info' })
+                            } catch (err) {
+                              pushToast({
+                                title: 'Retract failed',
+                                description: err instanceof Error ? err.message : 'Error',
+                                variant: 'danger',
+                              })
+                            }
+                          }}
+                          className="shrink-0 rounded p-0.5 text-[var(--text-3)] hover:bg-[var(--surface-3)] hover:text-[var(--danger)] cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     ))}
                   </div>

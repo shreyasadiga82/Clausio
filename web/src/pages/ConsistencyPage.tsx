@@ -15,10 +15,11 @@ export function ConsistencyPage({
   onOpenRule: (ruleId: string) => void
   onNavigate: (r: RouteKey) => void
 }) {
-  const { openSourceViewer, pushToast } = useClausio()
+  const { kb, openSourceViewer, pushToast, refreshWorkspace } = useClausio()
   const [report, setReport] = useState<ConsistencyReport | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [resolving, setResolving] = useState(false)
 
   const runAudit = useCallback(async () => {
     setLoading(true)
@@ -36,6 +37,58 @@ export function ConsistencyPage({
   useEffect(() => {
     void runAudit()
   }, [runAudit])
+
+  const handleResolveRule = async (ruleIds: string[], action: 'priority' | 'exception') => {
+    if (ruleIds.length === 0) return
+    setResolving(true)
+    try {
+      const { dsl_text } = await api.getRules()
+      const targetId = ruleIds[ruleIds.length - 1]
+      const baseId = ruleIds[0]
+      const currentTarget = kb?.rules.find((r) => r.id === targetId)
+      const currentBase = kb?.rules.find((r) => r.id === baseId)
+      const newPrio = Math.max((currentTarget?.priority ?? 5) + 2, (currentBase?.priority ?? 5) + 2)
+
+      const lines = dsl_text.split('\n')
+      let changed = false
+      const updated = lines
+        .map((ln) => {
+          if (!ln.startsWith(`rule ${targetId} `)) return ln
+          changed = true
+          let next = /priority=\d+/.test(ln)
+            ? ln.replace(/priority=\d+/, `priority=${newPrio}`)
+            : ln.replace(`rule ${targetId} `, `rule ${targetId} priority=${newPrio} `)
+          if (action === 'exception' && baseId && baseId !== targetId && !next.includes('exception_of=')) {
+            next = next.replace(/:$/, ` exception_of=${baseId}:`)
+          }
+          return next
+        })
+        .join('\n')
+
+      if (!changed) {
+        pushToast({ title: `Rule ${targetId} not editable via DSL`, variant: 'warning' })
+        return
+      }
+      await api.updateRules(updated, true)
+      await refreshWorkspace()
+      await runAudit()
+      pushToast({
+        title:
+          action === 'exception'
+            ? `Marked ${targetId} as exception of ${baseId} (priority=${newPrio})`
+            : `Elevated ${targetId} priority to ${newPrio}`,
+        variant: 'success',
+      })
+    } catch (e) {
+      pushToast({
+        title: 'Resolution failed',
+        description: e instanceof Error ? e.message : 'Unable to update rule',
+        variant: 'danger',
+      })
+    } finally {
+      setResolving(false)
+    }
+  }
 
   const counts = {
     total: report?.issues.length ?? 0,
@@ -130,16 +183,21 @@ export function ConsistencyPage({
                     <Code2 className="h-3.5 w-3.5" /> Edit in Rule Studio
                   </Button>
                 )}
+                {issue.rule_ids.length >= 1 && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={resolving}
+                    onClick={() => void handleResolveRule(issue.rule_ids, 'priority')}
+                  >
+                    Set Priority
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"
-                  onClick={() =>
-                    pushToast({
-                      title: 'Resolution guide',
-                      description: 'Use priority= or exception_of= in Rule Studio to declare explicit precedence.',
-                      variant: 'info',
-                    })
-                  }
+                  disabled={resolving}
+                  onClick={() => void handleResolveRule(issue.rule_ids, 'exception')}
                 >
                   Mark Exception
                 </Button>

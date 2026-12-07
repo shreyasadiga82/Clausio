@@ -77,6 +77,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ question, session_id }),
     }),
+  retractFact: (session_id: string, predicate: string) =>
+    requestJson<{ session_id: string; retracted: boolean; session_facts: AskResponse['session_facts'] }>(
+      `/ask/session/${encodeURIComponent(session_id)}/retract`,
+      { method: 'POST', body: JSON.stringify({ predicate }) },
+    ),
   whatIf: (payload: {
     goal_predicate: string
     subject?: string

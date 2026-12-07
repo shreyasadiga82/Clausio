@@ -22,6 +22,7 @@ export function KBExplorerPage() {
         .map((r) => ({
           id: r.id,
           title: r.id,
+          pred: r.head.predicate,
           sub: `${r.head.predicate} · p${r.priority} · Cl. ${r.source?.clause_id || '?'}`,
           raw: r,
           source: r.source,
@@ -34,6 +35,7 @@ export function KBExplorerPage() {
         .map((f) => ({
           id: f.id,
           title: f.predicate,
+          pred: f.predicate,
           sub: `${f.id} · Cl. ${f.source?.clause_id || '?'}`,
           raw: f,
           source: f.source,
@@ -44,6 +46,7 @@ export function KBExplorerPage() {
       .map((c) => ({
         id: c.id,
         title: c.label,
+        pred: c.predicate || c.id,
         sub: `${c.predicate || c.id} (${c.value_type})`,
         raw: c,
         source: null,
@@ -52,6 +55,16 @@ export function KBExplorerPage() {
 
   const selectedItem =
     filteredItems.find((x) => x.id === selectedId) || filteredItems[0] || null
+
+  const usageCount = useMemo(() => {
+    if (!kb || !selectedItem) return 0
+    return kb.rules.filter(
+      (r) =>
+        r.head.predicate === selectedItem.pred ||
+        r.exception_of === selectedItem.id ||
+        r.body.some((lit) => (lit.atom as { predicate?: string } | undefined)?.predicate === selectedItem.pred),
+    ).length
+  }, [kb, selectedItem])
 
   return (
     <div className="space-y-4">
@@ -136,9 +149,14 @@ export function KBExplorerPage() {
             <div className="flex h-full flex-col gap-3 overflow-hidden">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <Badge tone="accent" mono>
-                    {tab.slice(0, -1)}
-                  </Badge>
+                  <div className="flex items-center gap-2">
+                    <Badge tone="accent" mono>
+                      {tab.slice(0, -1)}
+                    </Badge>
+                    <Badge tone="neutral" mono>
+                      used in {usageCount} rules
+                    </Badge>
+                  </div>
                   <h2 className="mt-1.5 font-mono text-[14px] font-semibold text-[var(--text-1)] break-all">
                     {selectedItem.title}
                   </h2>

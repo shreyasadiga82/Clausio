@@ -17,7 +17,7 @@ from clausio.extract import extract_document, load_patterns_from_directory, popu
 from clausio.infer import Engine, render_proof_text
 from clausio.ingest.reader import ingest_file
 from clausio.ingest.structure import Clause, Document
-from clausio.kb import Atom, KBStore, Ontology, PredicateAtom, parse_program
+from clausio.kb import Atom, KBStore, Ontology, PredicateAtom, parse_program, validate_kb
 from clausio.question import compile_question, load_intent_specs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -75,7 +75,10 @@ def render_document_summary(doc: Document) -> None:
         console.print(rt)
 
 
-def _load_workspace_kb(doc_files: list[Path] | None = None) -> tuple[KBStore, Ontology]:
+def _load_workspace_kb(
+    doc_files: list[Path] | None = None,
+    rules_files: list[Path] | None = None,
+) -> tuple[KBStore, Ontology]:
     ont = Ontology.from_directory(ROOT / "ontology")
     pats, tpats = load_patterns_from_directory(ROOT / "patterns")
     kb = KBStore()
@@ -92,11 +95,17 @@ def _load_workspace_kb(doc_files: list[Path] | None = None) -> tuple[KBStore, On
         doc = ingest_file(fpath)
         rep = extract_document(doc, pats, ont, tpats)
         populate_kb_from_items(kb, rep.items)
+
+    loaded_paths: set[Path] = set()
     rules_dir = ROOT / "rules"
-    if rules_dir.is_dir():
-        for rl in sorted(rules_dir.glob("*.rl")):
-            r_list, f_list = parse_program(rl.read_text(encoding="utf-8"))
-            kb.load_bulk(facts=f_list, rules=r_list, actor="curated")
+    default_rls = sorted(rules_dir.glob("*.rl")) if rules_dir.is_dir() else []
+    for rl in [*default_rls, *(rules_files or [])]:
+        resolved = rl.resolve()
+        if resolved in loaded_paths or not resolved.is_file():
+            continue
+        loaded_paths.add(resolved)
+        r_list, f_list = parse_program(resolved.read_text(encoding="utf-8"))
+        kb.load_bulk(facts=f_list, rules=r_list, actor="curated")
     return kb, ont
 
 
@@ -144,9 +153,12 @@ def ask(
     doc_path: Annotated[
         Path | None, typer.Option("--doc", help="Optional single document path")
     ] = None,
+    rules_path: Annotated[
+        list[Path] | None, typer.Option("--rules", help="Additional Rule DSL (.rl) file(s)")
+    ] = None,
 ) -> None:
     """Ask a question against the corpus (or specified document) and show proof + citations."""
-    kb, ont = _load_workspace_kb([doc_path] if doc_path else None)
+    kb, ont = _load_workspace_kb([doc_path] if doc_path else None, rules_path)
     specs = load_intent_specs(ROOT / "patterns" / "intents.yaml")
     cq = compile_question(question, ont, specs, kb=kb)
     card = compose_answer(cq, Engine(kb, ontology=ont))
@@ -181,6 +193,51 @@ def explain(
     else:
         wn = eng.why_not(goal)
         console.print(json.dumps(wn.model_dump(), indent=2))
+
+
+@app.command()
+def validate(
+    rules_path: Annotated[
+        Path | None, typer.Argument(help="Optional Rule DSL (.rl) file to validate")
+    ] = None,
+) -> None:
+    """Parse Rule DSL and run static Knowledge Base validation checks."""
+    kb, _ = _load_workspace_kb(rules_files=[rules_path] if rules_path else None)
+    rep = validate_kb(kb)
+    console.print(
+        Panel(
+            f"[bold]Valid:[/bold] {rep.valid}\n"
+            f"[bold]Rules:[/bold] {len(kb.rules)} | [bold]Facts:[/bold] {len(kb.facts)}\n"
+            f"[bold]Errors:[/bold] {len(rep.errors)} | [bold]Warnings:[/bold] {len(rep.warnings)}",
+            title="KB Validation Report",
+        )
+    )
+    if not rep.valid:
+        for err in rep.errors:
+            console.print(f"[red]- {err.code} ({err.item_id}):[/red] {err.message}")
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def consistency(
+    rules_path: Annotated[
+        list[Path] | None, typer.Option("--rules", help="Additional Rule DSL (.rl) file(s)")
+    ] = None,
+) -> None:
+    """Audit the Knowledge Base for contradictions, overlapping thresholds, and cycles."""
+    kb, ont = _load_workspace_kb(rules_files=rules_path)
+    rep = Engine(kb, ontology=ont).check_consistency()
+    console.print(
+        Panel(
+            f"[bold]Consistent:[/bold] {rep.consistent}\n"
+            f"[bold]Issues detected:[/bold] {len(rep.issues)}",
+            title="Consistency Report",
+        )
+    )
+    for issue in rep.issues[:25]:
+        console.print(
+            f"[{issue.severity}] {issue.category}: {issue.message} (rules={', '.join(issue.rule_ids)})"
+        )
 
 
 @app.command(name="eval")

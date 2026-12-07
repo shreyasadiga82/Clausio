@@ -122,6 +122,26 @@ def ask_question(payload: AskRequest, request: Request) -> AskResponse:
     )
 
 
+@router.post("/ask/session/{session_id}/retract")
+def retract_session_fact(
+    session_id: str,
+    payload: dict[str, str],
+    request: Request,
+) -> dict[str, Any]:
+    """Retract a fact by predicate from an active dialogue session."""
+    state = _state(request)
+    pred = (payload.get("predicate") or "").strip()
+    if not pred:
+        raise HTTPException(status_code=422, detail="predicate is required")
+    session = state.get_session(session_id)
+    retracted = session.retract_fact(pred)
+    return {
+        "session_id": session_id,
+        "retracted": retracted,
+        "session_facts": [f.model_dump() for f in session.current_facts()],
+    }
+
+
 @router.post("/whatif", response_model=WhatIfResponse)
 def run_whatif(payload: WhatIfRequest, request: Request) -> WhatIfResponse:
     """Evaluate scenario facts and optionally compute minimal counterfactual flip."""
