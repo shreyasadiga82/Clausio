@@ -1,0 +1,198 @@
+"""Knowledge Base, Rule Studio, Extraction Report, and Review Queue endpoints."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+
+from clausio.api.schemas import (
+    KBViewResponse,
+    ReviewActionRequest,
+    ReviewActionResponse,
+    RulesListResponse,
+    RulesUpdateRequest,
+    RulesUpdateResponse,
+    RuleTestRequest,
+    RuleTestResponse,
+)
+from clausio.api.state import AppState
+from clausio.extract import ExtractionReport
+from clausio.infer import Engine
+from clausio.infer.terms import format_rt_term, to_rt_term
+from clausio.kb import (
+    DSLParseError,
+    Fact,
+    KBStore,
+    format_rules,
+    parse_program,
+    parse_rules,
+    validate_kb,
+)
+from clausio.question import parse_console_query
+
+router = APIRouter(tags=["kb"])
+
+
+def _state(request: Request) -> AppState:
+    return request.app.state.clausio  # type: ignore[no-any-return]
+
+
+@router.get("/kb", response_model=KBViewResponse)
+def get_kb(request: Request) -> KBViewResponse:
+    """Return full Knowledge Base contents (facts, rules, concepts, change history)."""
+    state = _state(request)
+    return KBViewResponse(
+        version=state.kb.version,
+        doc_ids=sorted(state.kb.doc_ids),
+        facts=list(state.kb.facts.values()),
+        rules=list(state.kb.rules.values()),
+        concepts=list(state.kb.concepts.values()),
+        history=list(state.kb.history[-100:]),
+    )
+
+
+@router.get("/rules", response_model=RulesListResponse)
+def get_rules(request: Request) -> RulesListResponse:
+    """Return all rules and formatted Rule DSL text."""
+    state = _state(request)
+    rules = list(state.kb.rules.values())
+    return RulesListResponse(
+        version=state.kb.version,
+        rules=rules,
+        dsl_text=format_rules(rules),
+    )
+
+
+@router.put("/rules", response_model=RulesUpdateResponse)
+def update_rules(payload: RulesUpdateRequest, request: Request) -> RulesUpdateResponse:
+    """Parse, validate, and apply edited Rule DSL text to the Knowledge Base."""
+    state = _state(request)
+    try:
+        parsed_rules = parse_rules(payload.dsl_text)
+    except DSLParseError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    prev_kb = KBStore()
+    prev_kb.version = state.kb.version
+    prev_kb.facts = dict(state.kb.facts)
+    prev_kb.rules = dict(state.kb.rules)
+
+    candidate_kb = KBStore()
+    candidate_kb.facts = dict(state.kb.facts)
+    if not payload.replace_all:
+        candidate_kb.rules = dict(state.kb.rules)
+    for r in parsed_rules:
+        candidate_kb.rules[r.id] = r
+
+    report = validate_kb(candidate_kb)
+    if not report.valid:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Rule validation failed",
+                "errors": [e.model_dump() for e in report.errors],
+            },
+        )
+
+    if payload.replace_all:
+        for old_id in list(state.kb.rules.keys()):
+            state.kb.delete_rule(old_id, actor="rule_studio")
+    for r in parsed_rules:
+        if r.id in state.kb.rules:
+            state.kb.update_rule(r, actor="rule_studio")
+        else:
+            state.kb.add_rule(r, actor="rule_studio")
+
+    state.sessions.clear()
+    diff = prev_kb.diff(state.kb)
+    return RulesUpdateResponse(
+        version=state.kb.version,
+        rules_count=len(state.kb.rules),
+        validation=report,
+        diff=diff,
+    )
+
+
+@router.post("/rules/test", response_model=RuleTestResponse)
+def test_rule_snippet(payload: RuleTestRequest) -> RuleTestResponse:
+    """Validate and run an isolated test query against a Rule DSL snippet in Rule Studio."""
+    try:
+        rules, facts = parse_program(payload.dsl_text)
+    except DSLParseError as exc:
+        return RuleTestResponse(valid_syntax=False, error=str(exc))
+
+    extra_facts: list[Fact] = list(facts)
+    for idx, f_str in enumerate(payload.facts_dsl):
+        try:
+            pq = parse_console_query(f"?- {f_str.strip().rstrip('.')}.")
+            extra_facts.append(
+                Fact(
+                    id=f"test_f_{idx}",
+                    predicate=pq.goal.predicate,
+                    args=pq.goal.args,
+                    truth="true",
+                    origin="user",
+                )
+            )
+        except Exception as exc:
+            return RuleTestResponse(valid_syntax=False, error=f"Invalid test fact '{f_str}': {exc}")
+
+    try:
+        parsed_q = parse_console_query(payload.goal_query)
+    except Exception as exc:
+        return RuleTestResponse(valid_syntax=False, error=f"Invalid goal query: {exc}")
+
+    temp_kb = KBStore()
+    temp_kb.load_bulk(facts=[*extra_facts, *parsed_q.facts], rules=rules)
+    res = Engine(temp_kb).ask(parsed_q.goal)
+    formatted_sols: list[dict[str, Any]] = [
+        {k: format_rt_term(to_rt_term(v)) for k, v in sol.items()} for sol in res.solutions
+    ]
+    return RuleTestResponse(
+        valid_syntax=True,
+        answer=res.answer,
+        solutions=formatted_sols,
+        proofs=res.proofs,
+    )
+
+
+@router.get("/extraction/report", response_model=dict[str, ExtractionReport])
+def get_extraction_reports(request: Request) -> dict[str, ExtractionReport]:
+    """Return extraction reports and coverage metrics for all ingested documents."""
+    state = _state(request)
+    return state.extraction_reports
+
+
+@router.post("/review/{item_id}", response_model=ReviewActionResponse)
+def review_extracted_item(
+    item_id: str,
+    payload: ReviewActionRequest,
+    request: Request,
+) -> ReviewActionResponse:
+    """Accept, reject, or edit an extracted item in the human review queue."""
+    state = _state(request)
+    try:
+        if payload.action == "accept":
+            item = state.review_queue.accept(item_id)
+        elif payload.action == "reject":
+            item = state.review_queue.reject(item_id)
+            if item.item_type == "rule" and item.rule is not None:
+                state.kb.delete_rule(item.rule.id, actor="review_queue")
+            elif item.item_type == "fact" and item.fact is not None:
+                state.kb.delete_fact(item.fact.id, actor="review_queue")
+        else:
+            if not payload.dsl_text:
+                raise HTTPException(
+                    status_code=400, detail="dsl_text is required for 'edit' action"
+                )
+            item = state.review_queue.edit_rule(item_id, payload.dsl_text)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Review item '{item_id}' not found") from exc
+    except DSLParseError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if payload.action in {"accept", "edit"}:
+        state.review_queue.apply_to_store(state.kb)
+    state.sessions.clear()
+    return ReviewActionResponse(item=item, kb_version=state.kb.version)

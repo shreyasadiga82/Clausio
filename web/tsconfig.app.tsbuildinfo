@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/main.tsx"],"version":"5.6.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/api/client.ts","./src/components/cytoscapekbgraph.tsx","./src/components/prooftreeview.tsx","./src/pages/askpage.tsx","./src/pages/consistencypage.tsx","./src/pages/evaldashboardpage.tsx","./src/pages/kbexplorerpage.tsx","./src/pages/rulestudiopage.tsx","./src/pages/settingspage.tsx","./src/pages/whatifpage.tsx","./src/pages/workspacepage.tsx","./src/types/clausio.ts"],"version":"5.6.3"}

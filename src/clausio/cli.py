@@ -2,16 +2,25 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 from rich.console import Console
+from rich.panel import Panel
 from rich.table import Table as RichTable
 from rich.tree import Tree
 
+from clausio.answer import compose_answer
+from clausio.extract import extract_document, load_patterns_from_directory, populate_kb_from_items
+from clausio.infer import Engine, render_proof_text
 from clausio.ingest.reader import ingest_file
 from clausio.ingest.structure import Clause, Document
+from clausio.kb import Atom, KBStore, Ontology, PredicateAtom, parse_rules
+from clausio.question import compile_question, load_intent_specs
+
+ROOT = Path(__file__).resolve().parents[2]
 
 app = typer.Typer(
     name="clausio",
@@ -66,6 +75,30 @@ def render_document_summary(doc: Document) -> None:
         console.print(rt)
 
 
+def _load_workspace_kb(doc_files: list[Path] | None = None) -> tuple[KBStore, Ontology]:
+    ont = Ontology.from_directory(ROOT / "ontology")
+    pats, tpats = load_patterns_from_directory(ROOT / "patterns")
+    kb = KBStore()
+    files = doc_files or [
+        p
+        for p in [
+            ROOT / "data" / "corpus" / "academic_regulations.docx",
+            ROOT / "data" / "corpus" / "scholarship_fee_policy.pdf",
+            ROOT / "data" / "corpus" / "lab_hostel_conduct_policy.docx",
+        ]
+        if p.is_file()
+    ]
+    for fpath in files:
+        doc = ingest_file(fpath)
+        rep = extract_document(doc, pats, ont, tpats)
+        populate_kb_from_items(kb, rep.items)
+    rules_dir = ROOT / "rules"
+    if rules_dir.is_dir():
+        for rl in sorted(rules_dir.glob("*.rl")):
+            kb.load_bulk(rules=parse_rules(rl.read_text(encoding="utf-8")), actor="curated")
+    return kb, ont
+
+
 @app.command()
 def ingest(
     file_path: Annotated[Path, typer.Argument(help="Path to DOCX, PDF, or TXT document")],
@@ -73,6 +106,91 @@ def ingest(
     """Ingest a document and print its hierarchical clause tree and extracted tables."""
     doc = ingest_file(file_path)
     render_document_summary(doc)
+
+
+@app.command()
+def extract(
+    file_path: Annotated[Path, typer.Argument(help="Path to DOCX, PDF, or TXT document")],
+    out_kb: Annotated[
+        Path | None, typer.Option("--out", help="Optional JSON KB output path")
+    ] = None,
+) -> None:
+    """Run declarative extraction on a document and print coverage + extracted rules/facts."""
+    ont = Ontology.from_directory(ROOT / "ontology")
+    pats, tpats = load_patterns_from_directory(ROOT / "patterns")
+    doc = ingest_file(file_path)
+    rep = extract_document(doc, pats, ont, tpats)
+    console.print(
+        Panel(
+            f"[bold]Doc:[/bold] {rep.doc_id}\n"
+            f"[bold]Extracted:[/bold] {rep.rules_count} rules, {rep.facts_count} facts "
+            f"(table items: {rep.table_items_count})\n"
+            f"[bold]Clause Coverage:[/bold] {rep.coverage.clause_coverage_pct:.1f}% "
+            f"({rep.coverage.knowledge_producing_clauses}/{rep.coverage.evaluable_clauses})",
+            title="Extraction Report",
+        )
+    )
+    if out_kb is not None:
+        kb = KBStore()
+        populate_kb_from_items(kb, rep.items)
+        kb.save_json(out_kb)
+        console.print(f"[green]Saved KB to {out_kb}[/green]")
+
+
+@app.command()
+def ask(
+    question: Annotated[str, typer.Argument(help="Natural language question to answer")],
+    doc_path: Annotated[
+        Path | None, typer.Option("--doc", help="Optional single document path")
+    ] = None,
+) -> None:
+    """Ask a question against the corpus (or specified document) and show proof + citations."""
+    kb, ont = _load_workspace_kb([doc_path] if doc_path else None)
+    specs = load_intent_specs(ROOT / "patterns" / "intents.yaml")
+    cq = compile_question(question, ont, specs, kb=kb)
+    card = compose_answer(cq, Engine(kb, ontology=ont))
+    cits = ", ".join(f"{c.doc_id} Cl.{c.clause_id} (p.{c.page})" for c in card.citations) or "none"
+    console.print(
+        Panel(
+            f"[bold]Verdict:[/bold] {card.verdict} | [bold]Confidence:[/bold] {card.confidence.band} ({card.confidence.score})\n"
+            f"[bold]Answer:[/bold] {card.one_line_answer}\n"
+            f"[bold]Query:[/bold] {cq.query_text}\n"
+            f"[bold]Citations:[/bold] {cits}",
+            title="Clausio Answer",
+        )
+    )
+    for p in card.proof_trees:
+        console.print(render_proof_text(p))
+
+
+@app.command()
+def explain(
+    predicate: Annotated[str, typer.Argument(help="Goal predicate name (e.g. exam_eligible)")],
+    subject: Annotated[str, typer.Option("--subject", help="Subject atom")] = "me",
+    outcome: Annotated[str, typer.Option("--outcome", help="Expected outcome atom")] = "yes",
+    mode: Annotated[Literal["why_not", "abduce"], typer.Option("--mode")] = "why_not",
+) -> None:
+    """Explain why a goal fails or what askable facts are missing."""
+    kb, ont = _load_workspace_kb()
+    eng = Engine(kb, ontology=ont)
+    goal = PredicateAtom(predicate=predicate, args=[Atom(subject), Atom(outcome)])
+    if mode == "abduce":
+        sols = eng.abduce(goal)
+        console.print(json.dumps([s.model_dump() for s in sols], indent=2))
+    else:
+        wn = eng.why_not(goal)
+        console.print(json.dumps(wn.model_dump(), indent=2))
+
+
+@app.command(name="eval")
+def run_eval_cmd() -> None:
+    """Run the gold evaluation suite and print summary metrics."""
+    from clausio.api.routes.eval_settings import run_lightweight_gold_eval
+    from clausio.api.state import AppState
+
+    state = AppState(preload_corpus=True)
+    res = run_lightweight_gold_eval(state)
+    console.print(json.dumps(res, indent=2))
 
 
 if __name__ == "__main__":
