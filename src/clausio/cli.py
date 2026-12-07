@@ -17,7 +17,7 @@ from clausio.extract import extract_document, load_patterns_from_directory, popu
 from clausio.infer import Engine, render_proof_text
 from clausio.ingest.reader import ingest_file
 from clausio.ingest.structure import Clause, Document
-from clausio.kb import Atom, KBStore, Ontology, PredicateAtom, parse_rules
+from clausio.kb import Atom, KBStore, Ontology, PredicateAtom, parse_program
 from clausio.question import compile_question, load_intent_specs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -95,7 +95,8 @@ def _load_workspace_kb(doc_files: list[Path] | None = None) -> tuple[KBStore, On
     rules_dir = ROOT / "rules"
     if rules_dir.is_dir():
         for rl in sorted(rules_dir.glob("*.rl")):
-            kb.load_bulk(rules=parse_rules(rl.read_text(encoding="utf-8")), actor="curated")
+            r_list, f_list = parse_program(rl.read_text(encoding="utf-8"))
+            kb.load_bulk(facts=f_list, rules=r_list, actor="curated")
     return kb, ont
 
 

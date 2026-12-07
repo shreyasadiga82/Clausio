@@ -1,7 +1,8 @@
-"""Deterministic AnswerCard composition, proof citations, and fail-safe abstention."""
+"""Deterministic AnswerCard composition, proof citations, KB inspection, and abstention."""
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -13,7 +14,22 @@ from clausio.answer.templates import (
     render_one_line_answer,
 )
 from clausio.infer import Engine, InferenceResult, ProofNode
-from clausio.kb.schema import Provenance
+from clausio.infer.terms import format_rt_term, to_rt_term
+from clausio.kb.dsl import format_atom, format_literal
+from clausio.kb.schema import (
+    Atom,
+    AtomTerm,
+    BetweenLiteral,
+    CompareLiteral,
+    Fact,
+    NumTerm,
+    PosLiteral,
+    PredicateAtom,
+    Provenance,
+    Rule,
+    StrTerm,
+    Var,
+)
 from clausio.question.slots import CompiledQuery
 
 
@@ -48,6 +64,306 @@ def _collect_citations(proofs: list[ProofNode]) -> list[Provenance]:
     return citations
 
 
+def _dedup_citations(cits: list[Provenance]) -> list[Provenance]:
+    seen: set[tuple[str, int, str]] = set()
+    out: list[Provenance] = []
+    for c in cits:
+        if not c.clause_id:
+            continue
+        key = (c.doc_id, c.page, c.clause_id)
+        if key not in seen:
+            seen.add(key)
+            out.append(c)
+    return out
+
+
+def _concept_predicates(compiled: CompiledQuery, engine: Engine) -> list[str]:
+    preds: list[str] = []
+    for m in compiled.matched_concepts:
+        for cid in m.concept_ids:
+            if cid.startswith("entity:"):
+                continue
+            p = (
+                engine.ontology.concepts[cid].predicate or cid
+                if engine.ontology and cid in engine.ontology.concepts
+                else cid
+            )
+            if p not in preds:
+                preds.append(p)
+    if compiled.goal and compiled.goal.predicate not in preds:
+        preds.insert(0, compiled.goal.predicate)
+    return preds
+
+
+def _describe_rule(rule: Rule) -> str:
+    head_s = format_atom(rule.head)
+    conds = [format_literal(lit) for lit in rule.body]
+    if conds:
+        return f"Rule {rule.id} (Cl. {rule.source.clause_id}): IF {' AND '.join(conds)} THEN {head_s}"
+    return f"Rule {rule.id} (Cl. {rule.source.clause_id}): {head_s}"
+
+
+def _extract_numeric_highlights(rule: Rule) -> list[float]:
+    nums: list[float] = []
+    for arg in rule.head.args:
+        if isinstance(arg, NumTerm):
+            nums.append(arg.value)
+    for lit in rule.body:
+        if isinstance(lit, CompareLiteral) and isinstance(lit.right, NumTerm):
+            nums.append(lit.right.value)
+        elif isinstance(lit, BetweenLiteral):
+            if isinstance(lit.low, NumTerm):
+                nums.append(lit.low.value)
+            if isinstance(lit.high, NumTerm):
+                nums.append(lit.high.value)
+    return nums
+
+
+def _has_polar_tail(question_text: str) -> bool:
+    """Return True if the question or its final clause asks a yes/no polar question."""
+    q = question_text.strip().lower()
+    if q.startswith(("is ", "are ", "am ", "can ", "could ", "may ", "do ", "does ", "will ", "did ")):
+        return True
+    parts = [p.strip() for p in re.split(r"[.?—]\s*", q) if p.strip()]
+    if parts:
+        last = parts[-1]
+        if last.startswith(("is ", "are ", "am ", "can ", "could ", "may ", "do ", "does ", "will ", "did ")):
+            return True
+    return False
+
+
+def _inspect_kb_policy(
+    compiled: CompiledQuery,
+    engine: Engine,
+    *,
+    allow_abstention: bool,
+) -> AnswerCard | None:
+    """Domain-agnostic KB inspection for general policy lookup, definition, comparison, and aggregation."""
+    preds = _concept_predicates(compiled, engine)
+    if not preds:
+        return None
+    primary_pred = preds[0]
+    q_lower = compiled.normalized_question
+
+    # 1. Definition lookup via `defined_term` facts
+    if compiled.intent == "definition":
+        def_facts = engine.kb.query_facts(predicate="defined_term")
+        for m in compiled.matched_concepts:
+            surf_snake = m.surface.replace(" ", "_")
+            for df in def_facts:
+                if df.args and isinstance(df.args[0], AtomTerm) and (
+                    df.args[0].value == surf_snake or df.args[0].value in m.concept_ids
+                ):
+                    defn_text = (
+                        df.args[1].value
+                        if len(df.args) > 1 and isinstance(df.args[1], StrTerm)
+                        else str(df.args)
+                    )
+                    pnode = ProofNode(
+                        goal=format_atom(PredicateAtom(predicate=df.predicate, args=df.args)),
+                        status="fact",
+                        source=df.source,
+                    )
+                    conf = compute_confidence(compiled.matched_concepts, [pnode], engine.kb)
+                    return AnswerCard(
+                        verdict="value",
+                        one_line_answer=render_one_line_answer("definition", "value", defn_text),
+                        step_by_step_reasoning=[f"Defined term ({df.source.clause_id}): {defn_text}"],
+                        citations=_dedup_citations([df.source]),
+                        confidence=conf,
+                        understood_summary=compiled.understood_summary,
+                        proof_trees=[pnode],
+                    )
+
+    # 2. Aggregation over KB facts/rules (count / sum)
+    if compiled.intent == "aggregation":
+        # Check if summing multiple fee/numeric facts matched in question
+        if any(w in q_lower for w in ("total", "sum", "combined")):
+            fact_vals: list[float] = []
+            fact_cits: list[Provenance] = []
+            fact_steps: list[str] = []
+            for p in preds:
+                for f in engine.kb.query_facts(predicate=p):
+                    if f.source.clause_id and f.args and isinstance(f.args[0], NumTerm):
+                        fact_vals.append(f.args[0].value)
+                        fact_cits.append(f.source)
+                        fact_steps.append(f"{p}: {format_rt_term(to_rt_term(f.args[0]))} (Cl. {f.source.clause_id})")
+                if p == "offence_fine":
+                    for r in engine.kb.query_rules(head_predicate=p):
+                        if len(r.head.args) >= 2 and isinstance(r.head.args[1], NumTerm):
+                            fact_vals.append(r.head.args[1].value)
+                            fact_cits.append(r.source)
+                            fact_steps.append(_describe_rule(r))
+            if fact_vals:
+                total_v = sum(fact_vals)
+                pnode = ProofNode(
+                    goal=f"sum({preds}) = {total_v:g}",
+                    status="builtin",
+                    source=fact_cits[0] if fact_cits else None,
+                )
+                conf = compute_confidence(compiled.matched_concepts, [pnode], engine.kb)
+                return AnswerCard(
+                    verdict="value",
+                    one_line_answer=render_one_line_answer("aggregation", "value", f"{total_v:g}"),
+                    step_by_step_reasoning=fact_steps,
+                    citations=_dedup_citations(fact_cits),
+                    confidence=conf,
+                    understood_summary=compiled.understood_summary,
+                    proof_trees=[pnode],
+                )
+
+        # Count over table rules / facts
+        for p in preds:
+            rules = engine.kb.query_rules(head_predicate=p)
+            facts = engine.kb.query_facts(predicate=p)
+            if rules:
+                filtered_rules = rules
+                if "passing" in q_lower:
+                    filtered_rules = [
+                        r
+                        for r in rules
+                        if len(r.head.args) >= 2
+                        and isinstance(r.head.args[1], AtomTerm)
+                        and r.head.args[1].value not in {"f", "dx"}
+                    ]
+                cnt = len(filtered_rules)
+                cits = _dedup_citations([r.source for r in filtered_rules])
+                pnode = ProofNode(
+                    goal=f"count({p}) = {cnt}",
+                    status="builtin",
+                    source=cits[0] if cits else None,
+                )
+                conf = compute_confidence(compiled.matched_concepts, [pnode], engine.kb)
+                return AnswerCard(
+                    verdict="value",
+                    one_line_answer=render_one_line_answer("aggregation", "value", str(cnt)),
+                    step_by_step_reasoning=[_describe_rule(r) for r in filtered_rules[:8]],
+                    citations=cits,
+                    confidence=conf,
+                    understood_summary=compiled.understood_summary,
+                    proof_trees=[pnode],
+                )
+            if facts:
+                cnt = len(facts)
+                cits = _dedup_citations([f.source for f in facts])
+                pnode = ProofNode(
+                    goal=f"count({p}) = {cnt}",
+                    status="builtin",
+                    source=cits[0] if cits else None,
+                )
+                conf = compute_confidence(compiled.matched_concepts, [pnode], engine.kb)
+                return AnswerCard(
+                    verdict="value",
+                    one_line_answer=render_one_line_answer("aggregation", "value", str(cnt)),
+                    step_by_step_reasoning=[
+                        f"{f.predicate}({', '.join(format_rt_term(to_rt_term(a)) for a in f.args)})"
+                        for f in facts[:8]
+                    ],
+                    citations=cits,
+                    confidence=conf,
+                    understood_summary=compiled.understood_summary,
+                    proof_trees=[pnode],
+                )
+
+    # 3. Gather candidate rules & facts matching any concept predicate (head OR body)
+    matched_rules: list[Rule] = []
+    matched_facts: list[Fact] = []
+    seen_r: set[str] = set()
+    seen_f: set[str] = set()
+
+    for p in preds:
+        for f in engine.kb.query_facts(predicate=p):
+            if f.source.clause_id and f.id not in seen_f:
+                seen_f.add(f.id)
+                matched_facts.append(f)
+        for r in engine.kb.query_rules(head_predicate=p):
+            if r.source.clause_id and r.id not in seen_r:
+                seen_r.add(r.id)
+                matched_rules.append(r)
+
+    # Also check rules referencing primary_pred in their body (e.g., lab_marks -> lab_passed)
+    if not matched_rules and not matched_facts:
+        for p in preds:
+            for r in engine.kb.rules.values():
+                if not r.source.clause_id or r.id in seen_r:
+                    continue
+                if any(isinstance(lit, PosLiteral) and lit.atom.predicate == p for lit in r.body):
+                    seen_r.add(r.id)
+                    matched_rules.append(r)
+
+    if not matched_rules and not matched_facts:
+        if allow_abstention:
+            return None
+        return None
+
+    cits = _dedup_citations(
+        [f.source for f in matched_facts] + [r.source for r in matched_rules]
+    )
+    steps: list[str] = []
+    vals: list[str] = []
+
+    for f in matched_facts[:6]:
+        args_s = ", ".join(format_rt_term(to_rt_term(a)) for a in f.args)
+        steps.append(f"Fact ({f.source.clause_id}): {f.predicate}({args_s})")
+        vals.append(args_s)
+
+    for r in matched_rules[:6]:
+        steps.append(_describe_rule(r))
+        r_nums = _extract_numeric_highlights(r)
+        if r_nums:
+            vals.extend(f"{v:g}" for v in r_nums)
+
+    # Comparison arithmetic delta if two distinct amounts found
+    if compiled.intent == "comparison":
+        distinct_nums = sorted({float(v) for v in vals if re.fullmatch(r"-?\d+(?:\.\d+)?", v)})
+        if len(distinct_nums) >= 2 and ("how much" in q_lower or "difference" in q_lower):
+            diff_val = abs(distinct_nums[-1] - distinct_nums[0])
+            vals.insert(0, f"{diff_val:g}")
+
+    summary_text = "; ".join(dict.fromkeys(vals)) if vals else "; ".join(steps[:2])
+    pnode = ProofNode(
+        goal=f"policy_lookup({primary_pred})",
+        status="proved" if matched_rules else "fact",
+        rule_id=matched_rules[0].id if matched_rules else None,
+        source=cits[0] if cits else None,
+    )
+    conf = compute_confidence(compiled.matched_concepts, [pnode], engine.kb)
+    verdict: Literal["yes", "no", "value"] = "value"
+    is_polar_q = compiled.intent == "yes_no_eligibility" or _has_polar_tail(compiled.raw_question)
+    if is_polar_q and matched_facts:
+        if any(
+            mf.truth == "false"
+            or (mf.args and isinstance(mf.args[-1], AtomTerm) and mf.args[-1].value == "no")
+            for mf in matched_facts
+        ):
+            verdict = "no"
+        elif any(
+            mf.truth == "true"
+            and mf.args
+            and isinstance(mf.args[-1], AtomTerm)
+            and mf.args[-1].value == "yes"
+            for mf in matched_facts
+        ):
+            verdict = "yes"
+    elif is_polar_q and matched_rules:
+        top_r = max(matched_rules, key=lambda r: r.priority)
+        if top_r.head.args and isinstance(top_r.head.args[-1], AtomTerm):
+            if top_r.head.args[-1].value == "no":
+                verdict = "no"
+            elif top_r.head.args[-1].value == "yes":
+                verdict = "yes"
+    return AnswerCard(
+        verdict=verdict,
+        one_line_answer=render_one_line_answer(compiled.intent, verdict, summary_text),
+        step_by_step_reasoning=steps,
+        citations=cits,
+        confidence=conf,
+        abstained=False,
+        understood_summary=compiled.understood_summary,
+        proof_trees=[pnode],
+    )
+
+
 def compose_answer(
     compiled: CompiledQuery,
     engine: Engine,
@@ -68,58 +384,114 @@ def compose_answer(
         )
 
     goal = compiled.goal
-    facts = compiled.provided_facts
+    facts = list(compiled.provided_facts)
+    assumptions: list[str] = []
 
-    # 2. Requirement solver path
-    if compiled.mode == "requirement" and goal is not None and compiled.target_predicate:
-        req_res = engine.solve_requirement(
-            goal=goal,
-            target_predicate=compiled.target_predicate,
-            facts=facts,
+    # Add default student(me) assumption when rules for goal require student(S) and subject=="me"
+    if goal is not None and not any(
+        f.predicate in {"student", "ug_student", "pg_student", "final_year_student"} for f in facts
+    ):
+        needs_student = any(
+            isinstance(lit, PosLiteral) and lit.atom.predicate == "student"
+            for r in engine.kb.query_rules(head_predicate=goal.predicate)
+            for lit in r.body
         )
-        if (
-            req_res.feasible
-            and req_res.min_value is not None
-            and req_res.supporting_clauses
-            and req_res.binding_constraints
-        ):
-            sol_str = f"{compiled.target_predicate} >= {req_res.min_value:g}" + (
-                f" (and <= {req_res.max_value:g})" if req_res.max_value is not None else ""
-            )
-            fake_proof = ProofNode(
-                goal=sol_str,
-                status="proved",
-                source=req_res.supporting_clauses[0] if req_res.supporting_clauses else None,
-            )
-            conf = compute_confidence(compiled.matched_concepts, [fake_proof], engine.kb)
-            return AnswerCard(
-                verdict="value",
-                one_line_answer=render_one_line_answer("requirement", "value", sol_str),
-                step_by_step_reasoning=req_res.binding_constraints,
-                citations=req_res.supporting_clauses,
-                confidence=conf,
-                abstained=False,
-                understood_summary=compiled.understood_summary,
-                proof_trees=[fake_proof],
-            )
+        if needs_student:
+            facts.append(Fact(id="assump_stu", predicate="student", args=[Atom(compiled.subject)], origin="user"))
+            assumptions.append(f"Assumed student({compiled.subject})")
 
-    # 3. Why-Not path
+    # 2. General KB inspection for definition/comparison/aggregation or scenario-free lookup/numeric
+    has_scenario_facts = bool(compiled.provided_facts)
+    if compiled.intent in {"definition", "comparison", "aggregation"} or (
+        compiled.intent in {"lookup", "numeric"} and not has_scenario_facts
+    ):
+        inspected = _inspect_kb_policy(compiled, engine, allow_abstention=allow_abstention)
+        if inspected is not None:
+            return inspected
+
+    # 3. Requirement solver path
+    if compiled.mode == "requirement" and goal is not None:
+        if compiled.target_predicate:
+            req_res = engine.solve_requirement(
+                goal=goal,
+                target_predicate=compiled.target_predicate,
+                facts=facts,
+            )
+            if (
+                req_res.feasible
+                and req_res.min_value is not None
+                and req_res.supporting_clauses
+                and req_res.binding_constraints
+            ):
+                sol_str = (
+                    f"{compiled.target_predicate} >= {req_res.min_value:g}"
+                    + (f" (and <= {req_res.max_value:g})" if req_res.max_value is not None else "")
+                )
+                fake_proof = ProofNode(
+                    goal=sol_str,
+                    status="proved",
+                    source=req_res.supporting_clauses[0],
+                )
+                conf = compute_confidence(compiled.matched_concepts, [fake_proof], engine.kb)
+                return AnswerCard(
+                    verdict="value",
+                    one_line_answer=render_one_line_answer("requirement", "value", sol_str),
+                    step_by_step_reasoning=req_res.binding_constraints,
+                    citations=req_res.supporting_clauses,
+                    assumptions_made=assumptions,
+                    confidence=conf,
+                    abstained=False,
+                    understood_summary=compiled.understood_summary,
+                    proof_trees=[fake_proof],
+                )
+        else:
+            abduced_req = engine.abduce(goal, facts=facts, max_solutions=3)
+            if abduced_req and abduced_req[0].sources:
+                req_str = ", ".join(abduced_req[0].missing_facts)
+                fake_p_req = ProofNode(
+                    goal=req_str,
+                    status="proved",
+                    source=abduced_req[0].sources[0],
+                )
+                conf_req = compute_confidence(compiled.matched_concepts, [fake_p_req], engine.kb)
+                return AnswerCard(
+                    verdict="value",
+                    one_line_answer=render_one_line_answer("requirement", "value", req_str),
+                    step_by_step_reasoning=[
+                        f"Required conditions: {'; '.join(abduced_req[0].missing_facts)}"
+                    ],
+                    citations=abduced_req[0].sources,
+                    assumptions_made=assumptions,
+                    confidence=conf_req,
+                    abstained=False,
+                    understood_summary=compiled.understood_summary,
+                    proof_trees=[fake_p_req],
+                )
+        # Fallback to rule/threshold inspection for general requirement queries ("what do I need to...")
+        inspected_req = _inspect_kb_policy(compiled, engine, allow_abstention=allow_abstention)
+        if inspected_req is not None:
+            return inspected_req
+
+    # 4. Why-Not path
     if compiled.mode == "why_not" and goal is not None:
         wn = engine.why_not(goal, facts=facts)
         if not wn.proved and wn.reasons:
             steps = [r.explanation for r in wn.reasons]
-            cits = [r.source for r in wn.reasons if r.source and r.source.clause_id]
-            if not cits and allow_abstention:
-                conf_empty = compute_confidence(
-                    compiled.matched_concepts, [], engine.kb, abstained=True
-                )
-                return AnswerCard(
-                    verdict="abstain",
-                    one_line_answer="Not found in the document.",
-                    confidence=conf_empty,
-                    abstained=True,
-                    understood_summary=compiled.understood_summary,
-                )
+            cits = _dedup_citations([r.source for r in wn.reasons if r.source and r.source.clause_id])
+            if not cits:
+                inspected_wn = _inspect_kb_policy(compiled, engine, allow_abstention=allow_abstention)
+                if inspected_wn is not None:
+                    inspected_wn.verdict = "no"
+                    return inspected_wn
+                if allow_abstention:
+                    conf_empty = compute_confidence(compiled.matched_concepts, [], engine.kb, abstained=True)
+                    return AnswerCard(
+                        verdict="abstain",
+                        one_line_answer="Not found in the document.",
+                        confidence=conf_empty,
+                        abstained=True,
+                        understood_summary=compiled.understood_summary,
+                    )
             fake_p = ProofNode(
                 goal=wn.goal,
                 status="failed",
@@ -131,13 +503,13 @@ def compose_answer(
                 one_line_answer=render_one_line_answer("why_not", "no", steps[0]),
                 step_by_step_reasoning=steps,
                 citations=cits,
+                assumptions_made=assumptions,
                 confidence=conf,
                 abstained=False,
                 understood_summary=compiled.understood_summary,
                 proof_trees=[fake_p],
             )
 
-    # 4. Standard / What-If / Why inference path
     if goal is None:
         conf = compute_confidence([], [], engine.kb, abstained=True)
         return AnswerCard(
@@ -148,7 +520,20 @@ def compose_answer(
             understood_summary=compiled.understood_summary,
         )
 
+    # 5. Standard / What-If / Why inference path
+    # If goal uses ("yes") or similar constant and returns false/unknown, probe Outcome variable to get exact defeating rule
     inf_res: InferenceResult = engine.ask(goal, facts=facts, mode="backward")
+    if (
+        inf_res.answer in {"unknown", "false"}
+        and len(goal.args) >= 2
+        and isinstance(goal.args[-1], AtomTerm)
+        and goal.args[-1].value == "yes"
+    ):
+        probe_goal = PredicateAtom(predicate=goal.predicate, args=[*goal.args[:-1], Var("Outcome")])
+        probe_res = engine.ask(probe_goal, facts=facts, mode="backward")
+        if probe_res.answer in {"true", "conflict"}:
+            inf_res = probe_res
+
     citations = _collect_citations(inf_res.proofs)
     steps = proof_to_steps(inf_res.proofs)
     exceptions = [
@@ -162,6 +547,7 @@ def compose_answer(
             compiled.matched_concepts,
             inf_res.proofs,
             engine.kb,
+            assumptions_count=len(assumptions),
             defeated=inf_res.defeated,
             has_conflict=True,
         )
@@ -171,6 +557,7 @@ def compose_answer(
             step_by_step_reasoning=steps,
             citations=citations,
             applicable_exceptions=exceptions,
+            assumptions_made=assumptions,
             alternatives_considered=inf_res.conflicts,
             confidence=conf,
             abstained=False,
@@ -181,10 +568,16 @@ def compose_answer(
     if inf_res.answer in {"true", "false"}:
         sol_text = format_solution_value(inf_res.solutions)
         if inf_res.answer == "true":
+            is_polar = compiled.intent == "yes_no_eligibility" or _has_polar_tail(compiled.raw_question)
             if sol_text in {"yes", "no"}:
                 verdict: Literal["yes", "no", "value"] = "yes" if sol_text == "yes" else "no"
-            elif compiled.intent == "yes_no_eligibility" and not sol_text:
-                verdict = "yes"
+            elif sol_text.startswith("no_") or sol_text == "denied":
+                verdict = "no"
+            elif is_polar:
+                if sol_text.split("[")[0].strip() == "0" and " any " in f" {compiled.raw_question.lower()} ":
+                    verdict = "no"
+                else:
+                    verdict = "no" if sol_text.startswith("no") else "yes"
             elif sol_text:
                 verdict = "value"
             else:
@@ -196,6 +589,7 @@ def compose_answer(
             compiled.matched_concepts,
             inf_res.proofs,
             engine.kb,
+            assumptions_count=len(assumptions),
             defeated=inf_res.defeated,
         )
         if allow_abstention and conf.score < abstention_threshold:
@@ -207,7 +601,6 @@ def compose_answer(
                 understood_summary=compiled.understood_summary,
             )
 
-        # Require KB citations for non-abstained answers (do not echo pure user facts without KB grounding)
         if not citations:
             for r in engine.kb.query_rules(head_predicate=goal.predicate):
                 if r.source.clause_id:
@@ -216,21 +609,24 @@ def compose_answer(
         if not citations:
             for r in engine.kb.rules.values():
                 if r.source.clause_id and any(
-                    hasattr(lit, "atom") and lit.atom.predicate == goal.predicate for lit in r.body
+                    isinstance(lit, PosLiteral) and lit.atom.predicate == goal.predicate
+                    for lit in r.body
                 ):
                     citations.append(r.source)
                     break
-        if not citations and allow_abstention:
-            conf_no_cit = compute_confidence(
-                compiled.matched_concepts, [], engine.kb, abstained=True
-            )
-            return AnswerCard(
-                verdict="abstain",
-                one_line_answer="Not found in the document.",
-                confidence=conf_no_cit,
-                abstained=True,
-                understood_summary=compiled.understood_summary,
-            )
+        if not citations:
+            inspected_fb = _inspect_kb_policy(compiled, engine, allow_abstention=allow_abstention)
+            if inspected_fb is not None:
+                return inspected_fb
+            if allow_abstention:
+                conf_no_cit = compute_confidence(compiled.matched_concepts, [], engine.kb, abstained=True)
+                return AnswerCard(
+                    verdict="abstain",
+                    one_line_answer="Not found in the document.",
+                    confidence=conf_no_cit,
+                    abstained=True,
+                    understood_summary=compiled.understood_summary,
+                )
 
         return AnswerCard(
             verdict=verdict,
@@ -238,13 +634,59 @@ def compose_answer(
             step_by_step_reasoning=steps,
             citations=citations,
             applicable_exceptions=exceptions,
+            assumptions_made=assumptions,
             confidence=conf,
             abstained=False,
             understood_summary=compiled.understood_summary,
             proof_trees=inf_res.proofs,
         )
 
-    # 5. Unknown -> try abduction to see if required askable facts are missing
+    # 6. Unknown -> if scenario facts contradicted an applicable rule, return verdict="no" via why_not
+    if has_scenario_facts:
+        wn_unk = engine.why_not(goal, facts=facts)
+        prov_pred_set = {f.predicate for f in facts if f.predicate != "student"}
+        contra_reasons = [
+            r
+            for r in wn_unk.reasons
+            if r.source
+            and r.source.clause_id
+            and (
+                r.status in {"defeated", "conflict"}
+                or (
+                    r.failing_premise is not None
+                    and (
+                        any(op in r.failing_premise for op in ("<", ">", "==", "!=", "between", "NOT"))
+                        or any(p in r.failing_premise for p in prov_pred_set)
+                    )
+                )
+            )
+        ]
+        if contra_reasons:
+            c_cits = _dedup_citations([r.source for r in contra_reasons if r.source and r.source.clause_id])
+            c_steps = [r.explanation for r in contra_reasons]
+            fake_p = ProofNode(
+                goal=wn_unk.goal,
+                status="failed",
+                source=c_cits[0] if c_cits else None,
+            )
+            conf_wn = compute_confidence(compiled.matched_concepts, [fake_p], engine.kb)
+            return AnswerCard(
+                verdict="no",
+                one_line_answer=render_one_line_answer(compiled.intent, "no", c_steps[0]),
+                step_by_step_reasoning=c_steps,
+                citations=c_cits,
+                assumptions_made=assumptions,
+                confidence=conf_wn,
+                abstained=False,
+                understood_summary=compiled.understood_summary,
+                proof_trees=[fake_p],
+            )
+
+    if compiled.mode == "why" and not has_scenario_facts:
+        inspected_why = _inspect_kb_policy(compiled, engine, allow_abstention=allow_abstention)
+        if inspected_why is not None:
+            return inspected_why
+
     abduced = engine.abduce(goal, facts=facts, max_solutions=3)
     if abduced and allow_abstention:
         missing_list = abduced[0].missing_facts
@@ -272,7 +714,10 @@ def compose_answer(
             understood_summary=compiled.understood_summary,
         )
 
-    # 6. No match at all -> abstain cleanly
+    inspected_last = _inspect_kb_policy(compiled, engine, allow_abstention=allow_abstention)
+    if inspected_last is not None:
+        return inspected_last
+
     conf = compute_confidence(compiled.matched_concepts, [], engine.kb, abstained=True)
     return AnswerCard(
         verdict="abstain",

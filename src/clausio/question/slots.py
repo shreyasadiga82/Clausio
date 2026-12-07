@@ -9,7 +9,17 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from clausio.kb.ontology import Ontology
-from clausio.kb.schema import Atom, Fact, Num, PredicateAtom, Term, Var, VarTerm
+from clausio.kb.schema import (
+    Atom,
+    Fact,
+    NegLiteral,
+    Num,
+    PosLiteral,
+    PredicateAtom,
+    Term,
+    Var,
+    VarTerm,
+)
 from clausio.kb.store import KBStore
 from clausio.question.fuzzy import fuzzy_match_concepts
 from clausio.question.intents import IntentCandidate, IntentSpec, classify_intent
@@ -18,11 +28,53 @@ from clausio.question.querylang import QueryMode, format_console_query
 from clausio.question.trie import ConceptTrie, TrieMatch
 from clausio.question.units import ExtractedQuantity, extract_quantities
 
-_NEG_PREFIX_RE = re.compile(r"\b(?:no|not|without|zero|never|lack(?:ing)?)\s+$", re.IGNORECASE)
+_NEG_PREFIX_RE = re.compile(
+    r"\b(?:no|not|without|zero|never|lack(?:ing)?)\s+(?:the\s+|a\s+|an\s+)?$",
+    re.IGNORECASE,
+)
+_ZERO_COUNT_PREFIX_RE = re.compile(
+    r"\b(?:zero|no|clear(?:ed)?(?:\s+all)?)\s+(?:the\s+|a\s+|an\s+|active\s+)?$",
+    re.IGNORECASE,
+)
 _SCORE_PAIR_RE = re.compile(r"\b(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\b")
 _DENOMINATOR_RE = re.compile(r"\bout\s+of\s+(\d+(?:\.\d+)?)\b", re.IGNORECASE)
+_FROM_TO_BASELINE_RE = re.compile(
+    r"\bfrom\s+(?:(?:INR|Rs\.?)\s*)?(\d[\d,]*(?:\.\d+)?)\s+(?:\S+\s+){0,2}?to\s+(?:(?:INR|Rs\.?)\s*)?(\d[\d,]*(?:\.\d+)?)",
+    re.IGNORECASE,
+)
+_INSTEAD_OF_NUM_RE = re.compile(
+    r"\binstead\s+of\s+(?:(?:INR|Rs\.?)\s*)?(\d[\d,]*(?:\.\d+)?)",
+    re.IGNORECASE,
+)
+_WHICH_UNMAPPED_RE = re.compile(
+    r"^\s*which\s+([a-z][a-z\s]{1,35}?)\s+(?:should|must|can|is|are|do|does|will|would)\b",
+    re.IGNORECASE,
+)
+_FOR_MOD_STUDENT_RE = re.compile(
+    r"\bfor\s+([a-z]+(?:\s+[a-z]+){0,2})\s+students?\b",
+    re.IGNORECASE,
+)
+_ALLOWED_GENERIC_QUALIFIERS = frozenset(
+    {
+        "all",
+        "any",
+        "every",
+        "each",
+        "a",
+        "the",
+        "new",
+        "regular",
+        "enrolled",
+        "eligible",
+        "domestic",
+        "continuing",
+        "returning",
+        "graduating",
+    }
+)
+_SEGMENT_SPLIT_RE = re.compile(r"(?:[,;—]|\band\b|\bbut\b)", re.IGNORECASE)
 _SCENARIO_CUE_RE = re.compile(
-    r"\b(?:with|if|assuming|suppose|given|when|my|i\s+have|i\s+scored|i\s+got|student\s+with|student\s+has|scored|obtains|pays|withdraws|commits|returns)\b",
+    r"\b(?:with|without|if|assuming|suppose|given|when|during|after|before|my|who|has|have|had|having|won|i\s+have|i\s+scored|i\s+got|i\s+am|student\s+with|student\s+has|scored|obtains|pays|withdraws|commits|returns|maintains|files|exceeds)\b",
     re.IGNORECASE,
 )
 
@@ -130,27 +182,39 @@ def _extract_scenario_facts(
     consumed_concept_ids: set[str] = set()
     used_qty_idx: set[int] = set()
 
-    # Map token character span approximations to match quantities cleanly
-    # Build token start char offsets in normalized text
+    # Map token character span approximations against raw_lower so punctuation stays aligned
     norm_text = " ".join(tokens)
-    tok_char_starts: list[int] = []
-    pos = 0
-    for tok in tokens:
-        idx = norm_text.find(tok, pos)
-        tok_char_starts.append(max(0, idx))
-        pos = max(0, idx) + len(tok)
-
-    # First check fraction-style scores like "18/40 in CIA"
     raw_lower = raw_text.lower()
-    frac_nums: dict[int, float] = {}
-    for fm in _SCORE_PAIR_RE.finditer(raw_lower):
-        for qi, q in enumerate(quantities):
-            if abs(q.value - float(fm.group(1))) <= 1e-6 and abs(q.start - fm.start()) <= 2:
-                frac_nums[qi] = float(fm.group(1))
-    # Skip denominator quantities like "out of 100" when binding scenario facts
+    raw_tok_starts: list[int] = []
+    norm_tok_starts: list[int] = []
+    rpos = 0
+    npos = 0
+    for tok in tokens:
+        nidx = norm_text.find(tok, npos)
+        norm_tok_starts.append(max(0, nidx))
+        npos = max(0, nidx) + len(tok)
+        ridx = raw_lower.find(tok, rpos)
+        if ridx >= 0:
+            raw_tok_starts.append(ridx)
+            rpos = ridx + len(tok)
+        else:
+            raw_tok_starts.append(rpos)
+
+    seg_bounds = [m.start() for m in _SEGMENT_SPLIT_RE.finditer(raw_lower)]
+
+    def _segment_id(char_pos: int) -> int:
+        return sum(1 for b in seg_bounds if b <= char_pos)
+
+    # Skip denominator quantities ("out of 100", Y in "X/Y") and baseline X in "from X to Y"
     denom_spans = [(dm.start(), dm.end()) for dm in _DENOMINATOR_RE.finditer(raw_lower)]
+    for fm in _SCORE_PAIR_RE.finditer(raw_lower):
+        denom_spans.append((fm.start(2), fm.end(2)))
+    for ftm in _FROM_TO_BASELINE_RE.finditer(raw_lower):
+        denom_spans.append((ftm.start(1), ftm.end(1)))
+    for iom in _INSTEAD_OF_NUM_RE.finditer(raw_lower):
+        denom_spans.append((iom.start(1), iom.end(1)))
     for qi, q in enumerate(quantities):
-        if any(ds <= q.start <= de for ds, de in denom_spans):
+        if q.is_ordinal or any(ds <= q.start <= de for ds, de in denom_spans):
             used_qty_idx.add(qi)
 
     if not _SCENARIO_CUE_RE.search(raw_text):
@@ -166,19 +230,21 @@ def _extract_scenario_facts(
         pred = _concept_predicate(cid, ontology)
         val_type = concept.value_type if concept else "entity"
 
-        m_char_start = tok_char_starts[m.start_token] if m.start_token < len(tok_char_starts) else 0
+        m_char_start = raw_tok_starts[m.start_token] if m.start_token < len(raw_tok_starts) else 0
         m_char_end = (
-            tok_char_starts[m.end_token - 1] + len(tokens[m.end_token - 1])
-            if m.end_token - 1 < len(tok_char_starts)
+            raw_tok_starts[m.end_token - 1] + len(tokens[m.end_token - 1])
+            if m.end_token - 1 < len(raw_tok_starts)
             else m_char_start
         )
+        m_norm_start = norm_tok_starts[m.start_token] if m.start_token < len(norm_tok_starts) else 0
 
         # Boolean / entity attribute fact (e.g. "approved Medical Leave", "final-year student", "department topper")
         if val_type in {"boolean", "entity"} and concept is not None and concept.askable:
-            prefix_slice = norm_text[max(0, m_char_start - 20) : m_char_start]
-            is_neg = bool(_NEG_PREFIX_RE.search(prefix_slice))
-            # Avoid treating subject "student" as a scenario assertion unless subtype like final_year_student
-            if cid == "student" and m.start_token < 5:
+            prefix_raw = raw_lower[max(0, m_char_start - 25) : m_char_start]
+            prefix_norm = norm_text[max(0, m_norm_start - 25) : m_norm_start]
+            is_neg = bool(_NEG_PREFIX_RE.search(prefix_raw) or _NEG_PREFIX_RE.search(prefix_norm))
+            # Avoid treating generic "student" as a scenario assertion unless subtype like final_year_student
+            if cid == "student":
                 continue
             facts.append(
                 Fact(
@@ -192,11 +258,33 @@ def _extract_scenario_facts(
             consumed_concept_ids.add(cid)
             continue
 
-        # Numeric / currency / duration concepts: look for nearby quantity within +/- 28 chars
-        if val_type in {"numeric", "currency", "duration"}:
-            # Handle "zero active backlogs" -> 0
-            prefix_slice = norm_text[max(0, m_char_start - 12) : m_char_start]
-            if re.search(r"\b(?:zero|no)\s+$", prefix_slice):
+        # Enum attribute fact when surface directly names an enum value (e.g. "minor offence", "major offence", "severe offence")
+        if val_type == "enum" and concept is not None and concept.askable:
+            surf_tok = next(
+                (w for w in ("minor", "major", "severe", "tier_1", "tier_2") if w in tokens[m.start_token : m.end_token]),
+                None,
+            )
+            if surf_tok is not None:
+                facts.append(
+                    Fact(
+                        id=f"sf_{pred}_{len(facts) + 1}",
+                        predicate=pred,
+                        args=[Atom(subject), Atom(surf_tok)],
+                        truth="true",
+                        origin="user",
+                    )
+                )
+                consumed_concept_ids.add(cid)
+            continue
+
+        # Numeric / currency / duration concepts: only askable concepts bind as user scenario facts
+        if val_type in {"numeric", "currency", "duration"} and (concept is None or concept.askable):
+            # Handle "zero active backlogs" / "clear all backlogs" -> 0
+            prefix_raw = raw_lower[max(0, m_char_start - 20) : m_char_start]
+            prefix_norm = norm_text[max(0, m_norm_start - 20) : m_norm_start]
+            if _ZERO_COUNT_PREFIX_RE.search(prefix_raw) or _ZERO_COUNT_PREFIX_RE.search(
+                prefix_norm
+            ):
                 facts.append(
                     Fact(
                         id=f"sf_{pred}_{len(facts) + 1}",
@@ -209,36 +297,56 @@ def _extract_scenario_facts(
                 consumed_concept_ids.add(cid)
                 continue
 
-            # Find closest unused quantity adjacent to this concept mention
+            # Find closest unused quantity adjacent to this concept mention, strongly favoring same clause segment
             best_qi: int | None = None
-            best_dist = 9999
+            best_score = 9999
+            m_seg = _segment_id(m_char_start)
             for qi, q in enumerate(quantities):
                 if qi in used_qty_idx:
                     continue
-                # Compare against raw text roughly using normalized positions
-                # Also allow matching by position relative to next/prev concept
-                dist = min(abs(q.start - m_char_start), abs(q.start - m_char_end))
-                # Also check token window fallback if raw text offsets differ slightly due to hyphens
-                if dist <= 32 and dist < best_dist:
-                    # Ensure quantity isn't much closer to an adjacent numeric concept
-                    closer_to_other = False
-                    for other_idx, om in enumerate(sorted_matches):
-                        if other_idx == m_idx:
-                            continue
-                        ocid = om.concept_ids[0]
-                        oconcept = ontology.concepts.get(ocid) if ontology else None
-                        if oconcept and oconcept.value_type in {"numeric", "currency", "duration"}:
-                            o_start = (
-                                tok_char_starts[om.start_token]
-                                if om.start_token < len(tok_char_starts)
-                                else 0
-                            )
-                            if abs(q.start - o_start) + 3 < dist:
-                                closer_to_other = True
-                                break
-                    if not closer_to_other:
-                        best_dist = dist
-                        best_qi = qi
+                if val_type == "currency" and q.canonical_unit is None and q.raw.isalpha():
+                    continue
+                if (
+                    concept is not None
+                    and concept.unit in {"INR", "%", "days", "hours"}
+                    and q.canonical_unit is not None
+                    and q.canonical_unit != concept.unit
+                ):
+                    continue
+                dist = min(
+                    abs(q.start - m_char_start),
+                    abs(q.end - m_char_start),
+                    abs(q.start - m_char_end),
+                )
+                if dist <= 36:
+                    seg_pen = 40 if _segment_id(q.start) != m_seg else 0
+                    cand_score = dist + seg_pen
+                    if cand_score < best_score:
+                        closer_to_other = False
+                        for other_idx, om in enumerate(sorted_matches):
+                            if other_idx == m_idx:
+                                continue
+                            ocid = om.concept_ids[0]
+                            oconcept = ontology.concepts.get(ocid) if ontology else None
+                            if oconcept and oconcept.value_type in {
+                                "numeric",
+                                "currency",
+                                "duration",
+                            }:
+                                o_start = (
+                                    raw_tok_starts[om.start_token]
+                                    if om.start_token < len(raw_tok_starts)
+                                    else 0
+                                )
+                                o_seg_pen = (
+                                    40 if _segment_id(q.start) != _segment_id(o_start) else 0
+                                )
+                                if abs(q.start - o_start) + o_seg_pen + 3 < cand_score:
+                                    closer_to_other = True
+                                    break
+                        if not closer_to_other:
+                            best_score = cand_score
+                            best_qi = qi
 
             if best_qi is not None:
                 used_qty_idx.add(best_qi)
@@ -317,10 +425,23 @@ def compile_question(
     target_predicate: str | None = None
     missing_slots: list[str] = []
 
+    match_by_cid: dict[str, TrieMatch] = {}
+    for m in all_matches:
+        if m.concept_ids:
+            cid0 = m.concept_ids[0]
+            if cid0 not in match_by_cid:
+                match_by_cid[cid0] = m
+
     non_entity_cids = [
         m.concept_ids[0]
         for m in all_matches
-        if m.concept_ids and not m.concept_ids[0].startswith("entity:")
+        if m.concept_ids
+        and not m.concept_ids[0].startswith("entity:")
+        and (
+            ontology is None
+            or m.concept_ids[0] not in ontology.concepts
+            or ontology.concepts[m.concept_ids[0]].value_type != "entity"
+        )
     ]
 
     # Prefer non-askable outcome concepts ahead of askable numeric concepts for the query goal
@@ -338,9 +459,78 @@ def compile_question(
     if ontology is not None:
         outcome_cids.sort(
             key=lambda cid: (
-                1 if (cid in ontology.concepts and ontology.concepts[cid].askable) else 0
+                1 if (cid in ontology.concepts and ontology.concepts[cid].askable) else 0,
+                -(
+                    (match_by_cid[cid].end_token - match_by_cid[cid].start_token)
+                    if cid in match_by_cid
+                    else 1
+                ),
             )
         )
+
+    def _infer_goal_from_kb() -> PredicateAtom | None:
+        if kb is None or not provided_facts:
+            return None
+        prov_preds = {f.predicate for f in provided_facts}
+        best_pred: str | None = None
+        best_score = (0.0, 0, -999)
+        for r in kb.rules.values():
+            hp = r.head.predicate
+            if hp in prov_preds:
+                continue
+            body_preds = {
+                lit.atom.predicate
+                for lit in r.body
+                if isinstance(lit, (PosLiteral, NegLiteral)) and lit.atom.predicate != "student"
+            }
+            if not body_preds:
+                continue
+            overlap = len(body_preds & prov_preds)
+            if overlap == 0:
+                continue
+            ratio = overlap / len(body_preds)
+            polar_bonus = (
+                1
+                if (
+                    r.head.args
+                    and isinstance(getattr(r.head.args[-1], "value", None), str)
+                    and getattr(r.head.args[-1], "value", None) == "yes"
+                )
+                else 0
+            )
+            score = (ratio, overlap, polar_bonus * 10 + r.priority)
+            if score > best_score:
+                best_score = score
+                best_pred = hp
+        if best_pred is None:
+            return None
+        is_polar = top_intent.intent in {"yes_no_eligibility", "why_not"}
+        return _build_goal_for_predicate(best_pred, subject, kb, polar_yes=is_polar)
+
+    # Check unmapped WH target NP or unknown student qualifier scope to prevent false positives
+    vocab_words = {w for surf in active_trie.vocabulary for w in surf.split()}
+    which_m = _WHICH_UNMAPPED_RE.match(question_text)
+    if which_m is not None and top_intent.intent in {"lookup", "numeric"}:
+        wh_np_tokens = set(normalize_question(which_m.group(1)).tokens)
+        matched_tokens: set[str] = set()
+        for m in all_matches:
+            matched_tokens.update(norm.tokens[m.start_token : m.end_token])
+        if wh_np_tokens and not (wh_np_tokens & matched_tokens):
+            outcome_cids = []
+            non_entity_cids = []
+            missing_slots.append("unmapped_wh_target")
+
+    for_m = _FOR_MOD_STUDENT_RE.search(question_text)
+    if for_m is not None and top_intent.intent in {"lookup", "numeric"} and not provided_facts:
+        mod_words = [
+            w
+            for w in normalize_question(for_m.group(1)).tokens
+            if w not in _ALLOWED_GENERIC_QUALIFIERS
+        ]
+        if mod_words and all(w not in vocab_words for w in mod_words):
+            outcome_cids = []
+            non_entity_cids = []
+            missing_slots.append("unmapped_qualifier")
 
     if mode == "requirement":
         # For "what minimum score in ESE do I need to pass": target_predicate is ESE, goal is outcome/pass
@@ -358,24 +548,56 @@ def compile_question(
         if goal_cids:
             g_pred = _concept_predicate(goal_cids[0], ontology)
             goal = _build_goal_for_predicate(g_pred, subject, kb, polar_yes=True)
-        elif non_entity_cids:
-            g_pred = _concept_predicate(non_entity_cids[-1], ontology)
-            goal = _build_goal_for_predicate(g_pred, subject, kb)
+        elif "unmapped_wh_target" not in missing_slots and "unmapped_qualifier" not in missing_slots:
+            inferred = _infer_goal_from_kb()
+            if inferred is not None:
+                goal = inferred
+            elif non_entity_cids:
+                g_pred = _concept_predicate(non_entity_cids[-1], ontology)
+                goal = _build_goal_for_predicate(g_pred, subject, kb)
     elif outcome_cids:
         g_cid = outcome_cids[0]
         g_pred = _concept_predicate(g_cid, ontology)
         concept = ontology.concepts.get(g_cid) if ontology else None
         is_bool = bool(concept and concept.value_type == "boolean")
-        is_polar_yes = (mode in {"why", "why_not"} and top_intent.intent == "why_not") or (
-            mode == "ask" and top_intent.intent == "yes_no_eligibility"
+        is_num = bool(concept and concept.value_type in {"numeric", "currency", "duration"})
+        is_polar_yes = (not is_num) and (
+            (mode in {"why", "why_not"} and top_intent.intent == "why_not")
+            or (mode == "ask" and top_intent.intent == "yes_no_eligibility")
         )
         goal = _build_goal_for_predicate(
             g_pred, subject, kb, boolean_concept=is_bool, polar_yes=is_polar_yes
         )
-    elif non_entity_cids:
-        g_cid = non_entity_cids[0]
-        g_pred = _concept_predicate(g_cid, ontology)
-        goal = _build_goal_for_predicate(g_pred, subject, kb)
+        if (
+            mode == "why_not"
+            and is_num
+            and goal is not None
+            and len(goal.args) >= 2
+            and isinstance(goal.args[-1], VarTerm)
+            and g_cid in match_by_cid
+        ):
+            gm = match_by_cid[g_cid]
+            gm_surf = norm.tokens[gm.start_token : gm.end_token]
+            for q in quantities:
+                if str(int(q.canonical_value)) in gm_surf or (
+                    abs(q.start - question_text.lower().find(" ".join(gm_surf[:2]))) <= 25
+                ):
+                    goal = PredicateAtom(
+                        predicate=goal.predicate,
+                        args=[*goal.args[:-1], Num(q.canonical_value, q.canonical_unit)],
+                    )
+                    break
+    elif "unmapped_wh_target" not in missing_slots and "unmapped_qualifier" not in missing_slots:
+        inferred = _infer_goal_from_kb()
+        if inferred is not None:
+            goal = inferred
+        elif non_entity_cids:
+            fallback_cids = [c for c in non_entity_cids if c not in consumed_cids] or non_entity_cids
+            g_cid = fallback_cids[0]
+            g_pred = _concept_predicate(g_cid, ontology)
+            goal = _build_goal_for_predicate(g_pred, subject, kb)
+        else:
+            missing_slots.append("concept")
     else:
         missing_slots.append("concept")
 

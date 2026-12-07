@@ -1,0 +1,262 @@
+{
+  "total_questions": 126,
+  "overall_accuracy": 0.9683,
+  "abstention_rate_on_unanswerable": 1.0,
+  "mean_latency_ms": 92.74,
+  "categories": [
+    {
+      "category": "aggregation",
+      "total": 9,
+      "passed": 9,
+      "accuracy": 1.0,
+      "mean_latency_ms": 100.87
+    },
+    {
+      "category": "comparison",
+      "total": 9,
+      "passed": 9,
+      "accuracy": 1.0,
+      "mean_latency_ms": 90.14
+    },
+    {
+      "category": "lookup",
+      "total": 12,
+      "passed": 12,
+      "accuracy": 1.0,
+      "mean_latency_ms": 78.52
+    },
+    {
+      "category": "multi_hop",
+      "total": 12,
+      "passed": 12,
+      "accuracy": 1.0,
+      "mean_latency_ms": 107.01
+    },
+    {
+      "category": "numeric",
+      "total": 12,
+      "passed": 12,
+      "accuracy": 1.0,
+      "mean_latency_ms": 92.01
+    },
+    {
+      "category": "requirement",
+      "total": 12,
+      "passed": 12,
+      "accuracy": 1.0,
+      "mean_latency_ms": 85.48
+    },
+    {
+      "category": "typo_robustness",
+      "total": 9,
+      "passed": 9,
+      "accuracy": 1.0,
+      "mean_latency_ms": 93.41
+    },
+    {
+      "category": "unanswerable",
+      "total": 9,
+      "passed": 9,
+      "accuracy": 1.0,
+      "mean_latency_ms": 148.86
+    },
+    {
+      "category": "what_if",
+      "total": 12,
+      "passed": 11,
+      "accuracy": 0.9167,
+      "mean_latency_ms": 85.77
+    },
+    {
+      "category": "why",
+      "total": 9,
+      "passed": 9,
+      "accuracy": 1.0,
+      "mean_latency_ms": 83.74
+    },
+    {
+      "category": "why_not",
+      "total": 9,
+      "passed": 8,
+      "accuracy": 0.8889,
+      "mean_latency_ms": 85.71
+    },
+    {
+      "category": "yes_no_eligibility",
+      "total": 12,
+      "passed": 10,
+      "accuracy": 0.8333,
+      "mean_latency_ms": 72.94
+    }
+  ],
+  "failures": [
+    {
+      "id": "acad_16",
+      "doc_id": "academic_regulations",
+      "category": "yes_no_eligibility",
+      "question": "Can I apply for formal re-evaluation of my Continuous Internal Assessment marks?",
+      "correct": false,
+      "abstained": true,
+      "confidence": 0.4091,
+      "confidence_band": "Low",
+      "clause_prec": 0.0,
+      "clause_rec": 0.0,
+      "clause_f1": 0.0,
+      "latency_ms": 61.13979988731444,
+      "proof_depth": 0,
+      "infer_steps": 1,
+      "reason": "false_abstention (abstain: Not found in the document.)",
+      "actual_answer": "Not found in the document.",
+      "compiled_query": "?- component_reeval_eligible(X)."
+    },
+    {
+      "id": "schol_26",
+      "doc_id": "scholarship_fee_policy",
+      "category": "why_not",
+      "question": "Why am I not receiving the Tier 1 INR 60,000 scholarship even though I have CGPA 9.10 and zero backlogs?",
+      "correct": false,
+      "abstained": false,
+      "confidence": 0.9425,
+      "confidence_band": "High",
+      "clause_prec": 0.0,
+      "clause_rec": 0.0,
+      "clause_f1": 0.0,
+      "latency_ms": 116.09479994513094,
+      "proof_depth": 2,
+      "infer_steps": 11,
+      "reason": "wrong_clause_cited (got ['3.1'], expected ['3.4', '3.5'])",
+      "actual_answer": "Not satisfied: tier_1, 60000 INR.",
+      "compiled_query": "WHY_NOT ?- scholarship_eligible(me, X, X1) WITH cgpa(me, 9.1[cgpa]), active_backlogs(me, 0)."
+    },
+    {
+      "id": "cond_15",
+      "doc_id": "lab_hostel_conduct_policy",
+      "category": "yes_no_eligibility",
+      "question": "Can a student appeal a first Minor Offence fine of INR 500 without biometric gate logs?",
+      "correct": false,
+      "abstained": true,
+      "confidence": 0.21,
+      "confidence_band": "Low",
+      "clause_prec": 1.0,
+      "clause_rec": 1.0,
+      "clause_f1": 1.0,
+      "latency_ms": 74.72079992294312,
+      "proof_depth": 0,
+      "infer_steps": 3,
+      "reason": "false_abstention (need_info: I need the following information: biometric_absence_proof(me), offence_level(me, minor))",
+      "actual_answer": "I need the following information: biometric_absence_proof(me), offence_level(me, minor)",
+      "compiled_query": "?- appeal_admissible(me, yes)."
+    },
+    {
+      "id": "cond_17",
+      "doc_id": "lab_hostel_conduct_policy",
+      "category": "what_if",
+      "question": "What if a student with a Minor Offence fine of INR 500 submits timestamped biometric gate logs showing they were off-campus?",
+      "correct": false,
+      "abstained": false,
+      "confidence": 0.9425,
+      "confidence_band": "High",
+      "clause_prec": 0.0,
+      "clause_rec": 0.0,
+      "clause_f1": 0.0,
+      "latency_ms": 90.45690018683672,
+      "proof_depth": 2,
+      "infer_steps": 6,
+      "reason": "wrong_clause_cited (got ['4.1'], expected ['6.3'])",
+      "actual_answer": "Under this scenario, the outcome is: 500.",
+      "compiled_query": "WHAT_IF ?- offence_fine(me, X) WITH offence_level(me, minor), biometric_absence_proof(me)."
+    }
+  ],
+  "llm_enabled": false,
+  "ablation": [
+    {
+      "code": "A",
+      "short": "Full System",
+      "label": "Full System (A)",
+      "accuracy": 0.9683,
+      "delta": 0.0,
+      "wrong_confident_rate": 0.0159,
+      "mean_latency_ms": 80.75
+    },
+    {
+      "code": "B",
+      "short": "No Fuzzy Matching",
+      "label": "No Fuzzy Matching (B)",
+      "accuracy": 0.9206,
+      "delta": -0.0477,
+      "wrong_confident_rate": 0.0238,
+      "mean_latency_ms": 54.81
+    },
+    {
+      "code": "C",
+      "short": "No Inference / Lookup Only",
+      "label": "No Inference / Lookup Only (C)",
+      "accuracy": 0.2937,
+      "delta": -0.6746,
+      "wrong_confident_rate": 0.0238,
+      "mean_latency_ms": 79.0
+    },
+    {
+      "code": "D",
+      "short": "No Defeasible Exceptions",
+      "label": "No Defeasible Exceptions (D)",
+      "accuracy": 0.9683,
+      "delta": 0.0,
+      "wrong_confident_rate": 0.0159,
+      "mean_latency_ms": 78.6
+    },
+    {
+      "code": "E",
+      "short": "No Tabling",
+      "label": "No Tabling (E)",
+      "accuracy": 0.9683,
+      "delta": 0.0,
+      "wrong_confident_rate": 0.0159,
+      "mean_latency_ms": 80.66
+    },
+    {
+      "code": "F",
+      "short": "No Clarification",
+      "label": "No Clarification (F)",
+      "accuracy": 0.9683,
+      "delta": 0.0,
+      "wrong_confident_rate": 0.0159,
+      "mean_latency_ms": 81.97
+    },
+    {
+      "code": "G",
+      "short": "No Abstention",
+      "label": "No Abstention (G)",
+      "accuracy": 0.9603,
+      "delta": -0.008,
+      "wrong_confident_rate": 0.0397,
+      "mean_latency_ms": 78.2
+    }
+  ],
+  "scalability": [
+    {
+      "rules": 100,
+      "build_ms": 0.96,
+      "query_ms": 0.429,
+      "peak_mb": 0.97
+    },
+    {
+      "rules": 1000,
+      "build_ms": 11.92,
+      "query_ms": 0.372,
+      "peak_mb": 9.67
+    },
+    {
+      "rules": 10000,
+      "build_ms": 143.08,
+      "query_ms": 0.679,
+      "peak_mb": 96.85
+    },
+    {
+      "rules": 100000,
+      "build_ms": 1582.59,
+      "query_ms": 0.392,
+      "peak_mb": 977.54
+    }
+  ]
+}

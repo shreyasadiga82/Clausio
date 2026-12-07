@@ -35,6 +35,44 @@ def damerau_levenshtein(a: str, b: str) -> int:
     return d[la][lb]
 
 
+_COMMON_STOP_VERBS: set[str] = {
+    "appear",
+    "enters",
+    "enter",
+    "score",
+    "scored",
+    "maintain",
+    "obtains",
+    "obtain",
+    "submit",
+    "submitted",
+    "return",
+    "returns",
+    "pay",
+    "pays",
+    "paying",
+    "apply",
+    "cover",
+    "covers",
+    "receive",
+    "receives",
+    "taking",
+    "take",
+    "permit",
+    "allows",
+    "allow",
+    "within",
+    "before",
+    "after",
+    "during",
+    "between",
+    "below",
+    "above",
+    "under",
+    "without",
+}
+
+
 def max_edit_threshold(length: int) -> int:
     """Length-dependent edit distance threshold f(length) preventing short-word collisions."""
     if length <= 3:
@@ -76,7 +114,7 @@ def fuzzy_match_concepts(
             if any((i + k) in covered for k in range(span_len)):
                 continue
             cand_phrase = " ".join(tokens[i : i + span_len])
-            if cand_phrase.replace(".", "").isdigit():
+            if cand_phrase.replace(".", "").isdigit() or cand_phrase in _COMMON_STOP_VERBS:
                 continue
             limit = max_edit_threshold(len(cand_phrase))
             if limit == 0:
@@ -84,6 +122,21 @@ def fuzzy_match_concepts(
             for vocab_surf, cids in vocab_by_len.get(span_len, []):
                 if abs(len(vocab_surf) - len(cand_phrase)) > limit:
                     continue
+                if span_len >= 2:
+                    c_words = cand_phrase.split()
+                    v_words = vocab_surf.split()
+                    if any(
+                        (cw.replace(".", "").isdigit() or vw.replace(".", "").isdigit())
+                        and cw != vw
+                        for cw, vw in zip(c_words, v_words, strict=True)
+                    ):
+                        continue
+                    if any(
+                        (min(len(cw), len(vw)) <= 2 and cw != vw)
+                        or damerau_levenshtein(cw, vw) > max_edit_threshold(max(len(cw), len(vw)))
+                        for cw, vw in zip(c_words, v_words, strict=True)
+                    ):
+                        continue
                 dist = damerau_levenshtein(cand_phrase, vocab_surf)
                 if 0 < dist <= limit:
                     score = round(1.0 - dist / max(len(cand_phrase), len(vocab_surf)), 4)

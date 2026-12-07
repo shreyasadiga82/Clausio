@@ -65,7 +65,7 @@ _ORDINALS: dict[str, int] = {
 }
 
 _CURRENCY_LAKH_RE = re.compile(
-    r"(?:INR|Rs\.?)\s*(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|crores?)",
+    r"(?:(?:INR|Rs\.?)\s*)?(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|crores?)",
     re.IGNORECASE,
 )
 _CURRENCY_RE = re.compile(r"(?:INR|Rs\.?)\s*(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
@@ -75,6 +75,7 @@ _DURATION_RE = re.compile(
     re.IGNORECASE,
 )
 _ORDINAL_NUM_RE = re.compile(r"\b(\d+)(?:st|nd|rd|th)\b", re.IGNORECASE)
+_TIME_RE = re.compile(r"\b\d{1,2}:\d{2}(?:\s*(?:hours?|hrs?|am|pm))?\b", re.IGNORECASE)
 _PLAIN_NUM_RE = re.compile(r"(?<![A-Za-z0-9.])(-?\d[\d,]*(?:\.\d+)?)(?![A-Za-z0-9.])")
 
 _RANGE_RE = re.compile(
@@ -235,6 +236,10 @@ def extract_numbers(text: str) -> list[ParsedNumber]:
         if not overlaps(item.start, item.end):
             found.append(item)
             occupied.append((item.start, item.end))
+
+    # 0. Exclude clock times (e.g. "23:00 hours", "01:15 hours") so hour/minute parts are not parsed as scalar quantities
+    for tm in _TIME_RE.finditer(text):
+        occupied.append((tm.start(), tm.end()))
 
     # 1. Currency with lakh/crore
     for m in _CURRENCY_LAKH_RE.finditer(text):

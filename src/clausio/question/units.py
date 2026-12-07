@@ -18,6 +18,7 @@ class ExtractedQuantity(BaseModel):
     raw: str
     start: int
     end: int
+    is_ordinal: bool = False
 
 
 def extract_quantities(text: str) -> list[ExtractedQuantity]:
@@ -40,6 +41,7 @@ def extract_quantities(text: str) -> list[ExtractedQuantity]:
                 raw=n.raw,
                 start=n.start,
                 end=n.end,
+                is_ordinal=n.is_ordinal,
             )
         )
     return out

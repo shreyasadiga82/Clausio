@@ -8,7 +8,7 @@ concepts:
 
   - id: high_risk_lab
     label: high-risk wet or hardware lab
-    synonyms: [high-risk lab, wet lab, hardware lab, robotics lab, chemistry lab]
+    synonyms: [wet lab, hardware lab, chemistry lab]
     parents: []
     value_type: entity
     predicate: high_risk_lab
@@ -34,7 +34,7 @@ concepts:
     synonyms: [curfew, curfew hours, hostel curfew]
     parents: []
     value_type: string
-    predicate: curfew_hours
+    predicate: curfew_start_time
 
   - id: quiet_hours
     label: hostel quiet hours
@@ -45,10 +45,19 @@ concepts:
 
   - id: offence_level
     label: offence severity level
-    synonyms: [offence level, minor offence, major offence, severe offence, violation level]
+    synonyms: [offence level, minor offence, major offence, severe offence, violation level, disciplinary offence, offence severity tiers, severity tiers]
     parents: []
     value_type: enum
     predicate: offence_level
+    askable: true
+
+  - id: months_since_prior
+    label: months since prior offence
+    synonyms: [months after their first, months after prior, prior minor offence]
+    parents: []
+    unit: months
+    value_type: duration
+    predicate: months_since_prior
     askable: true
 
   - id: offence_fine
@@ -77,7 +86,7 @@ concepts:
 
   - id: cmo_medical_kettle_cert
     label: CMO medical kettle certificate
-    synonyms: [chronic medical condition certificate, electric kettle certificate]
+    synonyms: [chronic medical condition certificate, electric kettle certificate, cmo-certified chronic medical condition, cmo certified, chronic medical condition]
     parents: []
     value_type: boolean
     predicate: cmo_medical_kettle_cert
@@ -99,11 +108,19 @@ concepts:
 
   - id: appeal_deadline
     label: disciplinary appeal process
-    synonyms: [written appeal, disciplinary appeals committee, penalty order, appeal]
+    synonyms: [written appeal, penalty order, submit a written appeal]
     parents: []
     unit: days
     value_type: duration
     predicate: appeal_deadline
+
+  - id: appeal_decision_days
+    label: appeals committee decision timeline
+    synonyms: [disciplinary appeals committee, issue a decision, reasoned decision, appeals committee issue a decision]
+    parents: []
+    unit: days
+    value_type: duration
+    predicate: appeal_decision_days
 
   - id: community_service_hours
     label: mandatory community service
@@ -112,3 +129,131 @@ concepts:
     unit: hours
     value_type: duration
     predicate: community_service_hours
+
+  - id: high_risk_lab_allowed
+    label: high-risk lab entry permission
+    synonyms: [enter the high-risk, enter a high-risk, access a high-risk, high-risk robotics lab, high-risk wet, high-risk lab, solo entry]
+    parents: []
+    value_type: enum
+    predicate: high_risk_lab_allowed
+
+  - id: computing_lab_close_time
+    label: computing lab closing hours
+    synonyms: [opening hours for general computing, general computing labs, access general computing labs, closing times]
+    parents: []
+    value_type: string
+    predicate: computing_lab_close_time
+
+  - id: late_entry_penalty
+    label: hostel late entry penalty
+    synonyms: [curfew penalty, returning after 23 00, returning to the hostel after 23 00, avoid penalty, late entry permit]
+    parents: []
+    value_type: numeric
+    predicate: late_entry_penalty
+
+  - id: appeal_admissible
+    label: appeal admissibility
+    synonyms: [appeal a first minor, admissible, file an appeal]
+    parents: []
+    value_type: enum
+    predicate: appeal_admissible
+
+  - id: expulsion_stayed
+    label: stay of hostel expulsion
+    synonyms: [expulsion stayed, hostel expulsion, appealing a severe offence]
+    parents: []
+    value_type: enum
+    predicate: expulsion_stayed
+
+  - id: show_cause_days
+    label: show-cause notice timeline
+    synonyms: [show-cause notice, show cause notice]
+    parents: []
+    unit: days
+    value_type: duration
+    predicate: show_cause_days
+
+  - id: ppe_suspension
+    label: PPE violation suspension
+    synonyms: [immediately suspended, lab safety officer, personal protective equipment]
+    parents: []
+    value_type: enum
+    predicate: ppe_suspension
+
+  - id: emergency_override
+    label: emergency evacuation override
+    synonyms: [open an alarmed emergency door, without penalty, without incurring, evacuation routes]
+    parents: []
+    value_type: enum
+    predicate: emergency_override
+
+  - id: emergency_situation
+    label: emergency situation
+    synonyms: [chemical spill, active fire, medical emergency, emergency door]
+    parents: []
+    value_type: boolean
+    predicate: emergency_situation
+    askable: true
+
+  - id: signed_permit
+    label: signed late entry permit
+    synonyms: [signed permit, late entry permit]
+    parents: []
+    value_type: boolean
+    predicate: signed_permit
+    askable: true
+
+  - id: solo_entry
+    label: solo lab entry
+    synonyms: [alone, solo, unaccompanied]
+    parents: []
+    value_type: boolean
+    predicate: solo_entry
+    askable: true
+
+  - id: weekend_day
+    label: weekend day
+    synonyms: [saturday, sunday, weekend]
+    parents: []
+    value_type: boolean
+    predicate: weekend_day
+    askable: true
+
+  - id: late_night_hours
+    label: late night hours after 22:00
+    synonyms: [00 30 hours, 01 00 hours, 01 15 hours, after midnight]
+    parents: []
+    value_type: boolean
+    predicate: late_night_hours
+    askable: true
+
+  - id: general_lab_allowed
+    label: overnight general lab access
+    synonyms: [allowed in the general computing lab]
+    parents: []
+    value_type: enum
+    predicate: general_lab_allowed
+
+  - id: appeal_pending
+    label: pending disciplinary appeal
+    synonyms: [files an appeal, appeal pending]
+    parents: []
+    value_type: boolean
+    predicate: appeal_pending
+    askable: true
+
+  - id: active_safety_threat
+    label: active safety threat
+    synonyms: [active safety threat, safety threat]
+    parents: []
+    value_type: boolean
+    predicate: active_safety_threat
+    askable: true
+
+  - id: total_repeat_minor_penalty
+    label: total fine for three minor offences
+    synonyms: [total fine paid by a student]
+    parents: []
+    unit: INR
+    value_type: currency
+    predicate: total_repeat_minor_penalty

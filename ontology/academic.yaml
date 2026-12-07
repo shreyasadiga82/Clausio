@@ -69,7 +69,7 @@ concepts:
 
   - id: ese_marks
     label: End-Semester Examination marks
-    synonyms: [ese, ese marks, end semester exam marks, end-semester examination]
+    synonyms: [ese, ese marks, end semester exam marks]
     parents: []
     unit: marks
     value_type: numeric
@@ -103,7 +103,7 @@ concepts:
 
   - id: institute_representation
     label: institute representation
-    synonyms: [official representation, national sports, hackathon representation, ncc camp]
+    synonyms: [official representation, national sports, hackathon representation, ncc camp, representing the institute, national hackathon, registrar approval]
     parents: []
     value_type: boolean
     predicate: institute_representation_approved
@@ -111,14 +111,14 @@ concepts:
 
   - id: exam_eligible
     label: exam eligibility
-    synonyms: [eligible for end-semester examination, eligible for the end-semester exam, appear in the end-semester examination, eligible for exam, ese eligibility]
+    synonyms: [eligible for end-semester examination, eligible for the end-semester exam, appear in the end-semester examination, appear in the end-semester exam, allowed to take the end-semester exam, take the end-semester exam, end-semester exam, eligible for exam, ese eligibility]
     parents: []
     value_type: enum
     predicate: exam_eligible
 
   - id: supplementary_eligible
     label: supplementary exam eligibility
-    synonyms: [eligible for supplementary examination, supplementary exam]
+    synonyms: [eligible for supplementary examination, eligible for the supplementary examination, take the supplementary examination, supplementary exam]
     parents: []
     value_type: enum
     predicate: supplementary_eligible
@@ -132,11 +132,19 @@ concepts:
 
   - id: max_credits
     label: maximum credit load
-    synonyms: [credit limit, maximum credits, credit load]
+    synonyms: [credit limit, maximum credits, credit load, maximum number of credits, register for 28 credits, more than 18 credits, restricted to 18 credits]
     parents: []
     unit: credits
     value_type: numeric
     predicate: max_credits
+
+  - id: detained_dx
+    label: detained with grade DX
+    synonyms: [grade dx, detained with grade dx, detained]
+    parents: []
+    value_type: boolean
+    predicate: detained_dx
+    askable: true
 
   - id: reevaluation_fee
     label: re-evaluation fee
@@ -148,7 +156,7 @@ concepts:
 
   - id: inspection_fee
     label: script inspection fee
-    synonyms: [answer script inspection, script inspection]
+    synonyms: [answer script inspection, script inspection, inspecting an evaluated, answer script, end-semester examination answer script]
     parents: []
     unit: INR
     value_type: currency
@@ -213,3 +221,25 @@ concepts:
     parents: []
     value_type: enum
     predicate: course_passed
+
+  - id: component_reeval_eligible
+    label: component re-evaluation eligibility
+    synonyms: [formal re-evaluation of my continuous internal assessment, formal re-evaluation of continuous internal assessment, re-evaluation of my continuous internal assessment, cia re-evaluation, formal re-evaluation of cia]
+    parents: []
+    value_type: enum
+    predicate: component_reeval_eligible
+
+  - id: cia_component_count
+    label: CIA assessment components and total marks
+    synonyms: [distinct assessment components]
+    parents: []
+    unit: marks
+    value_type: numeric
+    predicate: cia_component_count
+
+  - id: aggregate_passed
+    label: aggregate passing threshold
+    synonyms: [aggregate passing threshold, passing threshold for a theory course]
+    parents: []
+    value_type: enum
+    predicate: aggregate_passed

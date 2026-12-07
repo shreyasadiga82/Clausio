@@ -17,7 +17,7 @@ from clausio.extract import (
 )
 from clausio.infer import Engine
 from clausio.ingest import Document, ingest_file
-from clausio.kb import Atom, Fact, KBStore, Num, Ontology, Str, parse_rules
+from clausio.kb import Atom, Fact, KBStore, Num, Ontology, Str, parse_program
 from clausio.question import DialogueSession, IntentSpec, load_intent_specs
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -120,8 +120,8 @@ class AppState:
         rules_dir = ROOT / "rules"
         if rules_dir.is_dir():
             for rl_path in sorted(rules_dir.glob("*.rl")):
-                parsed = parse_rules(rl_path.read_text(encoding="utf-8"))
-                self.kb.load_bulk(rules=parsed, actor="curated_rules")
+                r_list, f_list = parse_program(rl_path.read_text(encoding="utf-8"))
+                self.kb.load_bulk(facts=f_list, rules=r_list, actor="curated_rules")
 
     def ingest_and_extract(
         self, path: Path, doc_id: str | None = None
