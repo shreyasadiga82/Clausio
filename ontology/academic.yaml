@@ -1,0 +1,155 @@
+concepts:
+  - id: student
+    label: student
+    synonyms: [enrolled student, candidate, learner, pupil]
+    parents: []
+    value_type: entity
+    predicate: student
+    askable: true
+
+  - id: ug_student
+    label: undergraduate student
+    synonyms: [undergraduate, ug, regular undergraduate]
+    parents: [student]
+    value_type: entity
+    predicate: ug_student
+    askable: true
+
+  - id: pg_student
+    label: postgraduate student
+    synonyms: [postgraduate, pg, pg research scholar, research scholar]
+    parents: [student]
+    value_type: entity
+    predicate: pg_student
+    askable: true
+
+  - id: final_year_student
+    label: final-year student
+    synonyms: [final year student, final-year capstone student, graduating student]
+    parents: [student]
+    value_type: entity
+    predicate: final_year_student
+    askable: true
+
+  - id: attendance
+    label: attendance
+    synonyms: [attendance percentage, actual attendance, physical attendance, class attendance]
+    parents: []
+    unit: "%"
+    value_type: numeric
+    predicate: attendance
+    askable: true
+
+  - id: cgpa
+    label: CGPA
+    synonyms: [cumulative grade point average, final cgpa, gpa]
+    parents: []
+    unit: cgpa
+    value_type: numeric
+    predicate: cgpa
+    askable: true
+
+  - id: sgpa
+    label: SGPA
+    synonyms: [semester grade point average]
+    parents: []
+    unit: cgpa
+    value_type: numeric
+    predicate: sgpa
+    askable: true
+
+  - id: cia_marks
+    label: Continuous Internal Assessment marks
+    synonyms: [cia, cia marks, internal marks, continuous internal assessment]
+    parents: []
+    unit: marks
+    value_type: numeric
+    predicate: cia_marks
+    askable: true
+
+  - id: ese_marks
+    label: End-Semester Examination marks
+    synonyms: [ese, ese marks, end semester exam marks, end-semester examination]
+    parents: []
+    unit: marks
+    value_type: numeric
+    predicate: ese_marks
+    askable: true
+
+  - id: total_marks
+    label: total marks
+    synonyms: [aggregate marks, total score, combined marks]
+    parents: []
+    unit: marks
+    value_type: numeric
+    predicate: total_marks
+    askable: true
+
+  - id: active_backlogs
+    label: active backlogs
+    synonyms: [active backlog, backlog count, pending backlogs, backlogs]
+    parents: []
+    value_type: numeric
+    predicate: active_backlogs
+    askable: true
+
+  - id: medical_leave_approved
+    label: approved medical leave
+    synonyms: [medical leave, medical exception, dean-approved medical leave, medical certificate]
+    parents: []
+    value_type: boolean
+    predicate: medical_leave_approved
+    askable: true
+
+  - id: institute_representation
+    label: institute representation
+    synonyms: [official representation, national sports, hackathon representation, ncc camp]
+    parents: []
+    value_type: boolean
+    predicate: institute_representation_approved
+    askable: true
+
+  - id: exam_eligible
+    label: exam eligibility
+    synonyms: [eligible for end-semester examination, eligible for exam, ese eligibility]
+    parents: []
+    value_type: enum
+    predicate: exam_eligible
+
+  - id: supplementary_eligible
+    label: supplementary exam eligibility
+    synonyms: [eligible for supplementary examination, supplementary exam]
+    parents: []
+    value_type: enum
+    predicate: supplementary_eligible
+
+  - id: academic_probation
+    label: academic probation
+    synonyms: [probation]
+    parents: []
+    value_type: boolean
+    predicate: academic_probation
+
+  - id: max_credits
+    label: maximum credit load
+    synonyms: [credit limit, maximum credits, credit load]
+    parents: []
+    unit: credits
+    value_type: numeric
+    predicate: max_credits
+
+  - id: reevaluation_fee
+    label: re-evaluation fee
+    synonyms: [re-evaluation, formal re-evaluation, reevaluation fee]
+    parents: []
+    unit: INR
+    value_type: currency
+    predicate: reevaluation_fee
+
+  - id: inspection_fee
+    label: script inspection fee
+    synonyms: [answer script inspection, script inspection]
+    parents: []
+    unit: INR
+    value_type: currency
+    predicate: inspection_fee

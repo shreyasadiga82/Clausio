@@ -1,0 +1,84 @@
+concepts:
+  - id: general_lab
+    label: general computing lab
+    synonyms: [computing lab, software lab, simulation laboratory]
+    parents: []
+    value_type: entity
+    predicate: general_lab
+
+  - id: high_risk_lab
+    label: high-risk wet or hardware lab
+    synonyms: [high-risk lab, wet lab, hardware lab, robotics lab, chemistry lab]
+    parents: []
+    value_type: entity
+    predicate: high_risk_lab
+
+  - id: lab_safety_certified
+    label: lab safety certification
+    synonyms: [safety certification, annual lab safety certification, safety certified]
+    parents: []
+    value_type: boolean
+    predicate: lab_safety_certified
+    askable: true
+
+  - id: personnel_count
+    label: certified personnel count
+    synonyms: [personnel present, certified personnel]
+    parents: []
+    value_type: numeric
+    predicate: personnel_count
+    askable: true
+
+  - id: curfew_hours
+    label: hostel curfew hours
+    synonyms: [curfew, curfew hours, hostel curfew]
+    parents: []
+    value_type: string
+    predicate: curfew_hours
+
+  - id: quiet_hours
+    label: hostel quiet hours
+    synonyms: [quiet hours]
+    parents: []
+    value_type: string
+    predicate: quiet_hours
+
+  - id: offence_level
+    label: offence severity level
+    synonyms: [offence level, minor offence, major offence, severe offence, violation level]
+    parents: []
+    value_type: enum
+    predicate: offence_level
+    askable: true
+
+  - id: offence_fine
+    label: disciplinary fine
+    synonyms: [offence fine, penalty fine, fine]
+    parents: []
+    unit: INR
+    value_type: currency
+    predicate: offence_fine
+
+  - id: minor_offences_in_year
+    label: minor offences in academic year
+    synonyms: [minor offences count, repeat minor offences]
+    parents: []
+    value_type: numeric
+    predicate: minor_offences_in_year
+    askable: true
+
+  - id: biometric_absence_proof
+    label: biometric gate log proof
+    synonyms: [biometric gate logs, biometric proof]
+    parents: []
+    value_type: boolean
+    predicate: biometric_absence_proof
+    askable: true
+
+  - id: cmo_medical_kettle_cert
+    label: CMO medical kettle certificate
+    synonyms: [chronic medical condition certificate, electric kettle certificate]
+    parents: []
+    value_type: boolean
+    predicate: cmo_medical_kettle_cert
+    askable: true

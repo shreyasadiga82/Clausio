@@ -1,0 +1,91 @@
+concepts:
+  - id: family_income
+    label: annual family income
+    synonyms: [family income, household income, parental income, income]
+    parents: []
+    unit: INR
+    value_type: currency
+    predicate: family_income
+    askable: true
+
+  - id: full_tuition_fee
+    label: full tuition fee
+    synonyms: [baseline tuition fee, annual tuition fee]
+    parents: []
+    unit: INR
+    value_type: currency
+    predicate: full_tuition_fee
+
+  - id: net_tuition_fee
+    label: net annual tuition fee
+    synonyms: [net tuition fee, tuition payable, tuition fee]
+    parents: []
+    unit: INR
+    value_type: currency
+    predicate: net_tuition_fee
+
+  - id: tuition_waiver
+    label: tuition waiver
+    synonyms: [fee waiver, waiver percentage]
+    parents: []
+    unit: "%"
+    value_type: numeric
+    predicate: tuition_waiver
+
+  - id: disability_pct
+    label: benchmark disability percentage
+    synonyms: [disability percentage, pwd disability, benchmark disability]
+    parents: []
+    unit: "%"
+    value_type: numeric
+    predicate: disability_pct
+    askable: true
+
+  - id: department_topper
+    label: department topper
+    synonyms: [highest-ranked student, topper]
+    parents: []
+    value_type: boolean
+    predicate: department_topper
+    askable: true
+
+  - id: days_late
+    label: days past semester start
+    synonyms: [late payment days, days late, overdue days]
+    parents: []
+    unit: days
+    value_type: duration
+    predicate: days_late
+    askable: true
+
+  - id: late_fee
+    label: late payment fee
+    synonyms: [late fee, late fine]
+    parents: []
+    unit: INR
+    value_type: currency
+    predicate: late_fee
+
+  - id: hospitalization_days
+    label: hospitalization duration
+    synonyms: [hospitalization days, medical hospitalization]
+    parents: []
+    unit: days
+    value_type: duration
+    predicate: hospitalization_days
+    askable: true
+
+  - id: scholarship_eligible
+    label: scholarship eligibility
+    synonyms: [tier 1 scholarship, tier 2 scholarship, merit excellence scholarship, merit-cum-means scholarship]
+    parents: []
+    value_type: enum
+    predicate: scholarship_eligible
+
+  - id: refund_pct
+    label: tuition refund percentage
+    synonyms: [refund percentage, withdrawal refund]
+    parents: []
+    unit: "%"
+    value_type: numeric
+    predicate: refund_pct
