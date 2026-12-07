@@ -82,3 +82,33 @@ concepts:
     value_type: boolean
     predicate: cmo_medical_kettle_cert
     askable: true
+
+  - id: kettle_allowed
+    label: electric kettle allowance
+    synonyms: [electric kettle, auto-cutoff electric kettle, heating or cooking appliance]
+    parents: []
+    value_type: enum
+    predicate: kettle_allowed
+
+  - id: guest_hours
+    label: hostel guest hours
+    synonyms: [external guests, hostel common rooms, visitor rules]
+    parents: []
+    value_type: string
+    predicate: guest_hours
+
+  - id: appeal_deadline
+    label: disciplinary appeal process
+    synonyms: [written appeal, disciplinary appeals committee, penalty order, appeal]
+    parents: []
+    unit: days
+    value_type: duration
+    predicate: appeal_deadline
+
+  - id: community_service_hours
+    label: mandatory community service
+    synonyms: [community service]
+    parents: []
+    unit: hours
+    value_type: duration
+    predicate: community_service_hours

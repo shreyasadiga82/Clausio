@@ -111,7 +111,7 @@ concepts:
 
   - id: exam_eligible
     label: exam eligibility
-    synonyms: [eligible for end-semester examination, eligible for exam, ese eligibility]
+    synonyms: [eligible for end-semester examination, eligible for the end-semester exam, appear in the end-semester examination, eligible for exam, ese eligibility]
     parents: []
     value_type: enum
     predicate: exam_eligible
@@ -153,3 +153,56 @@ concepts:
     unit: INR
     value_type: currency
     predicate: inspection_fee
+
+  - id: lab_marks
+    label: laboratory course marks
+    synonyms: [laboratory course, lab course, lab passing threshold, practical evaluation]
+    parents: []
+    unit: marks
+    value_type: numeric
+    predicate: lab_marks
+    askable: true
+
+  - id: letter_grade
+    label: letter grade
+    synonyms: [letter grades, grade points, grading scale, course grading table]
+    parents: []
+    value_type: enum
+    predicate: letter_grade
+
+  - id: registration_deadline
+    label: course registration deadline
+    synonyms: [register for courses, late registration]
+    parents: []
+    unit: days
+    value_type: duration
+    predicate: registration_deadline
+
+  - id: capstone_eligible
+    label: capstone project registration
+    synonyms: [final year capstone project, register for capstone, capstone]
+    parents: []
+    value_type: enum
+    predicate: capstone_eligible
+
+  - id: graduation_eligible
+    label: graduation eligibility
+    synonyms: [eligible to graduate, award of a degree]
+    parents: []
+    value_type: enum
+    predicate: graduation_eligible
+
+  - id: promoted
+    label: academic year promotion
+    synonyms: [promoted to the next academic year, promoted]
+    parents: []
+    value_type: enum
+    predicate: promoted
+
+  - id: reevaluation_refund
+    label: re-evaluation fee refund
+    synonyms: [refund of the re-evaluation fee, reevaluation refund]
+    parents: []
+    unit: INR
+    value_type: currency
+    predicate: reevaluation_refund

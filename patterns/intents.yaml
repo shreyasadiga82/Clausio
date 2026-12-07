@@ -1,0 +1,101 @@
+intents:
+  - id: why_not
+    priority: 10
+    patterns:
+      - "^why\\s+(?:am\\s+i|is\\s+a\\s+student|is\\s+[a-z0-9_\\s]+|can\\s+i|are\\s+[a-z0-9_\\s]+)\\s+not\\b"
+      - "^why\\s+can\\s+i\\s+not\\b"
+      - "\\bwhy\\s+am\\s+i\\s+not\\b"
+      - "\\bwhy\\s+is\\s+[a-z0-9_\\s]+?\\s+not\\b"
+    keywords: ["why not", "why am i not", "why can i not", "why is it not"]
+
+  - id: why
+    priority: 8
+    patterns:
+      - "^why\\s+(?:is|did|was|does|are|would)\\b"
+    keywords: ["why", "reason for", "explain why"]
+    negative_keywords: ["why not", "why am i not", "why can i not"]
+
+  - id: what_happens_if
+    priority: 9
+    patterns:
+      - "^what\\s+happens\\s+if\\b"
+    keywords: ["what happens if", "consequence if"]
+
+  - id: what_if
+    priority: 11
+    patterns:
+      - "^what\\s+if\\b"
+      - "\\bsuppose\\b"
+      - "\\binstead\\s+of\\b"
+    keywords: ["what if", "suppose", "assuming"]
+
+  - id: requirement
+    priority: 9
+    patterns:
+      - "^what\\s+(?:minimum|maximum)?\\s*[a-z0-9_\\s]*?\\s+do\\s+i\\s+need\\b"
+      - "^what\\s+do\\s+i\\s+need\\b"
+      - "^at\\s+(?:least|latest|most),?\\s+(?:when|what|how\\s+much)\\s+must\\s+i\\b"
+      - "\\bhow\\s+many\\s+[a-z0-9_\\s]+?\\s+trigger\\b"
+      - "\\bminimum\\s+[a-z0-9_\\s]+?\\s+(?:do\\s+i\\s+need|required\\s+to)\\b"
+    keywords: ["do i need", "need to", "minimum score", "at latest"]
+
+  - id: comparison
+    priority: 9
+    patterns:
+      - "^compare\\b"
+      - "^how\\s+(?:does|do)\\s+.+?\\s+compare\\s+to\\b"
+      - "^how\\s+much\\s+(?:more|less|higher|lower)\\b"
+      - "\\bversus\\b"
+      - "^which\\s+[a-z0-9_\\s]+?\\s+(?:allows|gives|has)\\s+a\\s+(?:lower|higher|better|larger|smaller)\\b"
+      - "\\b(?:lower|higher|more|less)\\b.+?:.+?\\bor\\b"
+    keywords: ["compare", "versus", "vs", "how much more", "how much higher"]
+
+  - id: aggregation
+    priority: 9
+    patterns:
+      - "^how\\s+many\\b"
+      - "\\btotal\\s+(?:fee|fine|marks|amount|cost)\\b"
+      - "\\bcombined\\s+(?:annual|total|sum)\\b"
+      - "\\bsum\\s+of\\b"
+      - "\\baverage\\s+of\\b"
+    keywords: ["how many", "total fee", "total fine", "sum of", "combined", "count"]
+
+  - id: definition
+    priority: 8
+    patterns:
+      - "^how\\s+is\\s+.+?\\s+defined\\b"
+      - "^what\\s+is\\s+the\\s+definition\\s+of\\b"
+      - "^define\\b"
+      - "\\bwhat\\s+does\\s+.+?\\s+mean\\b"
+    keywords: ["defined", "definition", "mean"]
+
+  - id: list_all
+    priority: 8
+    patterns:
+      - "^list\\s+all\\b"
+      - "^what\\s+are\\s+all\\b"
+    keywords: ["list all", "all applicable"]
+
+  - id: yes_no_eligibility
+    priority: 8
+    patterns:
+      - "^(?:am\\s+i|is\\s+a\\s+student|is\\s+a\\s+resident|can\\s+(?:i|a\\s+student|a\\s+tier)|may\\s+(?:i|an\\s+undergraduate))\\b"
+      - "\\b(?:eligible|permitted|allowed|admissible)\\b"
+    keywords: ["am i", "can i", "may i", "is a student", "eligible", "allowed", "permitted"]
+
+  - id: numeric
+    priority: 6
+    patterns:
+      - "^what\\s+is\\s+the\\s+(?:minimum|maximum|net|late|first|refund|total|fee)\\b"
+      - "^within\\s+how\\s+many\\b"
+      - "^what\\s+(?:letter\\s+grade|refund\\s+percentage|percentage)\\b"
+      - "\\bhow\\s+much\\b"
+    keywords: ["minimum", "maximum", "fee", "percentage", "how much", "within how many", "days", "inr"]
+
+  - id: lookup
+    priority: 4
+    patterns:
+      - "^what\\s+(?:is|are|happens)\\b"
+      - "^during\\s+what\\b"
+      - "^which\\b"
+    keywords: ["what is", "what are", "which", "during what", "when"]

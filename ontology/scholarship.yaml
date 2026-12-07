@@ -89,3 +89,25 @@ concepts:
     unit: "%"
     value_type: numeric
     predicate: refund_pct
+
+  - id: tuition_slab
+    label: tuition fee slab
+    synonyms: [slab a, slab b, slab c, slab d, fee slabs, tuition fee slabs]
+    parents: []
+    value_type: enum
+    predicate: tuition_slab
+
+  - id: semester_fee_payment
+    label: semester tuition payment
+    synonyms: [semester fees, pay semester fees, semester registration, unpaid beyond]
+    parents: []
+    value_type: entity
+    predicate: semester_fee_payment
+
+  - id: withdrawal_refund
+    label: admission withdrawal refund
+    synonyms: [tuition refund, withdraw, withdrawing, withdrawal refund brackets, refunded]
+    parents: []
+    unit: "%"
+    value_type: numeric
+    predicate: refund_pct
