@@ -13,7 +13,7 @@ import {
 } from 'recharts'
 import { api } from '../api/client'
 import { DataTable, type ColumnDef } from '../components/ui/DataDisplay'
-import { ErrorState, Skeleton } from '../components/ui/Overlays'
+import { EmptyState, ErrorState, Skeleton } from '../components/ui/Overlays'
 import { Badge, Button, Card, MetricCard, Select } from '../components/ui/Primitives'
 import { useClausio } from '../context/ClausioContext'
 
@@ -160,6 +160,17 @@ export function EvalDashboardPage() {
 
       {!evalResults ? (
         <Skeleton className="h-64" />
+      ) : evalResults.evaluated === false ? (
+        <EmptyState
+          icon={<BarChart3 className="h-5 w-5" />}
+          title="No evaluation run executed yet"
+          description="Evaluation starts blank with zero preloaded scores. Click Run Evaluation to benchmark deterministic precision, recall, abstention, and latency over the gold verification suite."
+          action={
+            <Button variant="primary" loading={running} onClick={handleRunEval}>
+              <Play className="h-3.5 w-3.5" /> Run Evaluation
+            </Button>
+          }
+        />
       ) : (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

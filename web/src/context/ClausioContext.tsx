@@ -24,7 +24,6 @@ import type {
   SyncEventPayload,
 } from '../types/clausio'
 
-export type ThemeMode = 'dark' | 'light'
 export type DensityMode = 'comfortable' | 'compact'
 
 export interface ToastItem {
@@ -41,9 +40,6 @@ interface SourceTarget {
 }
 
 interface ClausioContextValue {
-  theme: ThemeMode
-  setTheme: (t: ThemeMode) => void
-  toggleTheme: () => void
   density: DensityMode
   setDensity: (d: DensityMode) => void
   authStatus: AuthStatus | null
@@ -82,10 +78,6 @@ interface ClausioContextValue {
 const ClausioContext = createContext<ClausioContextValue | null>(null)
 
 export function ClausioProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>(() => {
-    const saved = typeof window !== 'undefined' ? window.localStorage.getItem('clausio.theme') : null
-    return saved === 'light' ? 'light' : 'dark'
-  })
   const [density, setDensityState] = useState<DensityMode>(() => {
     const saved = typeof window !== 'undefined' ? window.localStorage.getItem('clausio.density') : null
     return saved === 'compact' ? 'compact' : 'comfortable'
@@ -115,19 +107,15 @@ export function ClausioProvider({ children }: { children: ReactNode }) {
   const lastRevRef = useRef<number>(0)
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme)
-    window.localStorage.setItem('clausio.theme', theme)
-  }, [theme])
+    document.documentElement.setAttribute('data-theme', 'dark')
+    window.localStorage.setItem('clausio.theme', 'dark')
+  }, [])
 
   useEffect(() => {
     document.documentElement.setAttribute('data-density', density)
     window.localStorage.setItem('clausio.density', density)
   }, [density])
 
-  const setTheme = useCallback((t: ThemeMode) => setThemeState(t), [])
-  const toggleTheme = useCallback(() => {
-    setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'))
-  }, [])
   const setDensity = useCallback((d: DensityMode) => setDensityState(d), [])
 
   const pushToast = useCallback((t: Omit<ToastItem, 'id'>) => {
@@ -317,9 +305,6 @@ export function ClausioProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<ClausioContextValue>(
     () => ({
-      theme,
-      setTheme,
-      toggleTheme,
       density,
       setDensity,
       authStatus,
@@ -355,9 +340,6 @@ export function ClausioProvider({ children }: { children: ReactNode }) {
       setShortcutsOpen,
     }),
     [
-      theme,
-      setTheme,
-      toggleTheme,
       density,
       setDensity,
       authStatus,

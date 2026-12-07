@@ -4,7 +4,6 @@ import { EditorView } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import CodeMirror from '@uiw/react-codemirror'
 import { useMemo } from 'react'
-import { useClausio } from '../../context/ClausioContext'
 
 const clausioDslStream = StreamLanguage.define({
   token(stream) {
@@ -39,17 +38,6 @@ const darkHighlight = HighlightStyle.define([
   { tag: tags.comment, color: '#8E8E98', fontStyle: 'italic' },
 ])
 
-const lightHighlight = HighlightStyle.define([
-  { tag: tags.keyword, color: '#0D9488', fontWeight: '600' },
-  { tag: tags.operatorKeyword, color: '#0369A1', fontWeight: '600' },
-  { tag: tags.string, color: '#15803D' },
-  { tag: tags.number, color: '#B45309' },
-  { tag: tags.variableName, color: '#0E0E11' },
-  { tag: tags.function(tags.variableName), color: '#0E0E11', fontWeight: '600' },
-  { tag: tags.atom, color: '#4A4A55' },
-  { tag: tags.comment, color: '#6B6B76', fontStyle: 'italic' },
-])
-
 export function CodeEditor({
   value,
   onChange,
@@ -63,8 +51,6 @@ export function CodeEditor({
   height?: string
   readOnly?: boolean
 }) {
-  const { theme } = useClausio()
-
   const extensions = useMemo(() => {
     const completions = [
       'rule ',
@@ -108,11 +94,11 @@ export function CodeEditor({
     })
     return [
       clausioDslStream,
-      syntaxHighlighting(theme === 'dark' ? darkHighlight : lightHighlight),
+      syntaxHighlighting(darkHighlight),
       autocompletion({ override: [completeFn] }),
       baseTheme,
     ]
-  }, [predicates, theme])
+  }, [predicates])
 
   return (
     <div className="overflow-hidden rounded-[12px] border border-[var(--border)]">

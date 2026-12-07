@@ -2,11 +2,12 @@ import * as SelectPrimitive from '@radix-ui/react-select'
 import * as SliderPrimitive from '@radix-ui/react-slider'
 import * as SwitchPrimitive from '@radix-ui/react-switch'
 import * as TabsPrimitive from '@radix-ui/react-tabs'
-import { motion, useReducedMotion } from 'framer-motion'
+import { useReducedMotion } from 'framer-motion'
 import { Check, ChevronDown, Loader2 } from 'lucide-react'
 import {
   forwardRef,
   useEffect,
+  useId,
   useState,
   type ButtonHTMLAttributes,
   type HTMLAttributes,
@@ -14,6 +15,8 @@ import {
   type ReactNode,
   type TextareaHTMLAttributes,
 } from 'react'
+import { motion } from 'framer-motion'
+import { Tilt3DCard } from './Motion3D'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 export type ButtonSize = 'sm' | 'md' | 'lg'
@@ -26,13 +29,13 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-[var(--accent)] text-[var(--accent-ink)] font-medium hover:brightness-105 border border-transparent',
+    'bg-[var(--accent)] text-[var(--accent-ink)] font-medium hover:brightness-110 border border-transparent btn-3d-primary',
   secondary:
-    'bg-[var(--surface-2)] text-[var(--text-1)] border border-[var(--border)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-3)]',
+    'bg-[var(--surface-2)] text-[var(--text-1)] border border-[var(--border)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-3)] btn-3d-secondary',
   ghost:
     'bg-transparent text-[var(--text-2)] border border-transparent hover:text-[var(--text-1)] hover:bg-[var(--surface-2)]',
   danger:
-    'bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger)]/30 hover:border-[var(--danger)]',
+    'bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger)]/30 hover:border-[var(--danger)] btn-3d-secondary',
 }
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -257,11 +260,13 @@ export function SegmentedControl<T extends string>({
   options: { value: T; label: string }[]
   ariaLabel: string
 }) {
+  const pillId = useId()
+  const reduced = useReducedMotion()
   return (
     <div
       role="group"
       aria-label={ariaLabel}
-      className="inline-flex flex-wrap items-center gap-1 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-1"
+      className="inline-flex flex-wrap items-center gap-1 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-1 shadow-[inset_0_1px_2px_rgba(0,0,0,0.45)]"
     >
       {options.map((o) => {
         const active = o.value === value
@@ -271,13 +276,24 @@ export function SegmentedControl<T extends string>({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(o.value)}
-            className={`rounded-[8px] px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer ${
+            className={`relative rounded-[8px] px-2.5 py-1 text-[12px] font-medium transition-colors cursor-pointer ${
               active
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent)]/30'
-                : 'text-[var(--text-2)] hover:text-[var(--text-1)] border border-transparent'
+                ? 'text-[var(--accent)]'
+                : 'text-[var(--text-2)] hover:text-[var(--text-1)]'
             }`}
           >
-            {o.label}
+            {active && (
+              <motion.span
+                layoutId={`seg-${pillId}`}
+                transition={
+                  reduced
+                    ? { duration: 0.01 }
+                    : { type: 'spring', stiffness: 420, damping: 32 }
+                }
+                className="absolute inset-0 rounded-[8px] border border-[var(--accent)]/35 bg-[var(--accent-soft)] shadow-[inset_0_1px_0_rgba(94,234,212,0.16)]"
+              />
+            )}
+            <span className="relative z-10">{o.label}</span>
           </button>
         )
       })}
@@ -324,7 +340,7 @@ export function Card({
   ...rest
 }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={`surface-card p-5 ${className}`} {...rest}>
+    <div className={`surface-card-3d p-5 ${className}`} {...rest}>
       {children}
     </div>
   )
@@ -359,7 +375,7 @@ export function MetricCard({
     }
     let raf = 0
     const start = performance.now()
-    const dur = 420
+    const dur = 480
     const step = (now: number) => {
       const p = Math.min(1, (now - start) / dur)
       const eased = 1 - Math.pow(1 - p, 3)
@@ -379,17 +395,15 @@ export function MetricCard({
   }
 
   return (
-    <motion.div
-      initial={reduced ? false : { opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+    <Tilt3DCard
+      maxTilt={4.5}
       onClick={onClick}
-      className={`surface-card density-pad flex items-center justify-between gap-4 transition-colors ${
-        onClick ? 'cursor-pointer hover:border-[var(--border-strong)]' : ''
+      className={`density-pad flex items-center justify-between gap-4 ${
+        onClick ? 'cursor-pointer' : ''
       }`}
     >
-      <div className="flex items-center gap-3.5">
-        <div className="flex h-10 w-10 items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-2)]">
+      <div className="flex items-center gap-3.5" style={{ transform: 'translateZ(10px)' }}>
+        <div className="flex h-10 w-10 items-center justify-center rounded-[12px] border border-[var(--border-strong)] bg-[var(--surface-2)] text-[var(--accent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_6px_14px_rgba(0,0,0,0.45)]">
           {icon}
         </div>
         <div>
@@ -401,11 +415,16 @@ export function MetricCard({
           {sublabel && <div className="text-[12px] text-[var(--text-3)]">{sublabel}</div>}
         </div>
       </div>
-      <span
-        className="h-2 w-2 rounded-full shrink-0"
-        style={{ backgroundColor: dotColor[dotTone] }}
-        aria-hidden="true"
-      />
-    </motion.div>
+      <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center" aria-hidden="true">
+        <span
+          className="absolute inset-0 rounded-full animate-pulse-halo"
+          style={{ backgroundColor: dotColor[dotTone] }}
+        />
+        <span
+          className="relative h-2 w-2 rounded-full"
+          style={{ backgroundColor: dotColor[dotTone] }}
+        />
+      </span>
+    </Tilt3DCard>
   )
 }

@@ -23,7 +23,7 @@ import {
 import { useClausio } from '../context/ClausioContext'
 
 export function StyleGuidePage() {
-  const { theme, toggleTheme, pushToast } = useClausio()
+  const { pushToast } = useClausio()
   const [sliderVal, setSliderVal] = useState(72)
   const [toggleVal, setToggleVal] = useState(true)
   const [segVal, setSegVal] = useState('auto')
@@ -40,12 +40,9 @@ export function StyleGuidePage() {
             Clausio Design System · /styleguide
           </h1>
           <p className="text-[13px] text-[var(--text-2)]">
-            Token parity verification and reusable primitive inventory in {theme} theme.
+            3D spatial elevation tokens and reusable primitive inventory in dark mode.
           </p>
         </div>
-        <Button variant="primary" onClick={toggleTheme}>
-          Toggle {theme === 'dark' ? 'Light' : 'Dark'} Theme
-        </Button>
       </div>
 
       {/* Tokens */}

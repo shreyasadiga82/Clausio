@@ -62,8 +62,18 @@ class ConceptTrie:
     ) -> ConceptTrie:
         """Build a ConceptTrie from ontology concepts/synonyms and KB predicates/atoms."""
         trie = cls()
+        _UNIVERSAL_PREDS = {
+            "document_property",
+            "numeric_limit",
+            "table_fact",
+            "prohibited_action",
+            "mandatory_rule",
+            "clause_statement",
+        }
         if ontology is not None:
             for concept in ontology.concepts.values():
+                if concept.predicate in _UNIVERSAL_PREDS:
+                    continue
                 trie.insert(concept.id.replace("_", " "), concept.id)
                 trie.insert(concept.label, concept.id)
                 for syn in concept.synonyms:
@@ -72,8 +82,12 @@ class ConceptTrie:
                     trie.insert(concept.predicate.replace("_", " "), concept.id)
         if kb is not None:
             for pred in set(kb._facts_by_pred) | set(kb._rules_by_head_pred):
+                if pred in _UNIVERSAL_PREDS:
+                    continue
                 trie.insert(pred.replace("_", " "), pred)
             for fact in kb.facts.values():
+                if fact.predicate in _UNIVERSAL_PREDS:
+                    continue
                 for arg in fact.args:
                     val = getattr(arg, "value", None)
                     if isinstance(val, str) and len(val) >= 2:

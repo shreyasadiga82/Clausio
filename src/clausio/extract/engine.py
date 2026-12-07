@@ -21,7 +21,19 @@ from clausio.extract.patterns import (
 from clausio.ingest.structure import Clause, Document
 from clausio.ingest.tables import Table
 from clausio.kb.ontology import Ontology
-from clausio.kb.schema import Fact, Provenance, Rule
+from clausio.kb.schema import (
+    Atom,
+    AtomTerm,
+    Concept,
+    Fact,
+    Num,
+    NumTerm,
+    PosLiteral,
+    PredicateAtom,
+    Provenance,
+    Rule,
+    Str,
+)
 from clausio.kb.store import KBStore
 
 
@@ -203,6 +215,384 @@ def _link_clause_exceptions(items: list[ExtractedItem], doc: Document) -> None:
                             break
 
 
+_KV_RE = re.compile(r"^([A-Za-z][A-Za-z0-9 /\-&()]{1,48}):\s+(.+)$")
+_LIMIT_RE = re.compile(
+    r"(?i)^(?:the\s+)?(?P<subj>[A-Za-z][A-Za-z0-9\s/\-]{1,42}?)\s+"
+    r"(?:is|are|consists\s+of|shall\s+be|must\s+be)\s+"
+    r"(?:(?:strictly|not)\s+)?(?:(?P<cmp>at\s+least|at\s+most|minimum\s+of|maximum\s+of|not\s+more\s+than|not\s+less\s+than|below|above|under|over|exactly)\s+)?"
+    r"(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>%|marks?|questions?|pages?|days?|hours?|credits?|years?|months?|inr|rs\.?)?\b",
+)
+_RESTRICT_LIMIT_RE = re.compile(
+    r"(?i)restrict\s+(?:your\s+)?(?P<subj>[A-Za-z][A-Za-z0-9\s/\-]{1,36}?)\s+to\s+"
+    r"(?:a\s+)?(?:(?P<cmp>maximum|minimum)\s+of\s+)?(?P<num>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>pages?|words?|hours?|days?|marks?)?\b"
+)
+_PROHIBITION_RE = re.compile(
+    r"(?i)^(?P<subj>.{3,95}?)\s+(?:shall\s+not|should\s+not|must\s+not|may\s+not|cannot|can\s+not|is\s+not\s+permitted|are\s+not\s+permitted|is\s+prohibited|are\s+prohibited|is\s+forbidden)\b(?P<rest>.*)$"
+)
+_OBLIGATION_RE = re.compile(
+    r"(?i)^(?P<subj>.{3,85}?)\s+(?:must\s+be|shall\s+be|has\s+to\s+be|have\s+to\s+be|is\s+required\s+to|are\s+required\s+to|must\s+submit)\b(?P<rest>.*)$"
+)
+_IF_THEN_RE = re.compile(
+    r"(?i)^if\s+(?P<cond>.{5,120}?)\s+then\s+(?P<effect>.{5,120})\.?$"
+)
+
+
+def _slug(text: str, *, max_words: int = 7) -> str:
+    tokens = re.findall(r"[a-z0-9]+", text.lower())
+    stops = {"the", "a", "an", "of", "for", "your", "their", "in", "to"}
+    filtered = [t for t in tokens if t not in stops] or tokens
+    return "_".join(filtered[:max_words]) or "item"
+
+
+def _parse_numeric_token(raw: str) -> float | None:
+    try:
+        return float(raw.replace(",", "").strip())
+    except ValueError:
+        return None
+
+
+def _extract_generic_clause_items(
+    doc_id: str,
+    clause: Clause,
+    seq_start: int,
+) -> tuple[list[ExtractedItem], bool]:
+    """Extract universal key-value, numeric limit, prohibition, obligation, or statement items (zero NLP)."""
+    text = clause.text.strip()
+    if len(text) < 4:
+        return [], False
+
+    items: list[ExtractedItem] = []
+    seq = seq_start
+    safe_cid = re.sub(r"[^A-Za-z0-9_]", "_", clause.id)
+    prov = Provenance(
+        doc_id=doc_id,
+        page=clause.page,
+        clause_id=clause.id,
+        span_text=text,
+    )
+    structured_match = False
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if len(s.strip()) >= 4] or [text]
+
+    for sent in sentences:
+        sent_prov = Provenance(
+            doc_id=doc_id,
+            page=clause.page,
+            clause_id=clause.id,
+            span_text=sent,
+        )
+        sent_matched = False
+
+        # 1. Explicit Key: Value pairs (e.g., "Submission Date: 20th Nov 2026")
+        if m_kv := _KV_RE.match(sent):
+            key_raw, val_raw = m_kv.group(1).strip(), m_kv.group(2).strip().rstrip(".")
+            if len(key_raw.split()) <= 7 and 0 < len(val_raw) <= 120:
+                seq += 1
+                fid = f"FG_{doc_id}_{safe_cid}_{seq}"
+                key_slug = _slug(key_raw)
+                fact = Fact(
+                    id=fid,
+                    predicate="document_property",
+                    args=[Atom(key_slug), Str(val_raw)],
+                    truth="true",
+                    source=sent_prov,
+                    confidence=0.92,
+                    origin="extracted",
+                )
+                items.append(
+                    ExtractedItem(
+                        id=fid,
+                        item_type="fact",
+                        fact=fact,
+                        pattern_id="gen_universal_key_value",
+                        clause_id=clause.id,
+                        confidence=0.92,
+                    )
+                )
+                sent_matched = True
+
+        # 2. Restrict-to / numeric limit statements ("Maximum marks is 15.", "Restrict your report to a maximum of 6 pages.")
+        m_lim = _RESTRICT_LIMIT_RE.search(sent) or _LIMIT_RE.match(sent)
+        if m_lim:
+            subj = _slug(m_lim.group("subj"))
+            val = _parse_numeric_token(m_lim.group("num"))
+            unit = (m_lim.group("unit") or "").strip().lower() or None
+            cmp_raw = (m_lim.group("cmp") or "").lower()
+            op = (
+                "<="
+                if any(w in cmp_raw or w in sent.lower() for w in ("maximum", "at most", "restrict", "not more than"))
+                else ">="
+                if any(w in cmp_raw or w in sent.lower() for w in ("minimum", "at least", "not less than"))
+                else "=="
+            )
+            if val is not None and subj != "item":
+                seq += 1
+                fid = f"FG_{doc_id}_{safe_cid}_{seq}"
+                fact = Fact(
+                    id=fid,
+                    predicate="numeric_limit",
+                    args=[Atom(subj), Atom(op), Num(val, unit)],
+                    truth="true",
+                    source=sent_prov,
+                    confidence=0.90,
+                    origin="extracted",
+                )
+                items.append(
+                    ExtractedItem(
+                        id=fid,
+                        item_type="fact",
+                        fact=fact,
+                        pattern_id="gen_universal_numeric_limit",
+                        clause_id=clause.id,
+                        confidence=0.90,
+                    )
+                )
+                sent_matched = True
+
+        # 3. Prohibitions ("NLP and RAG techniques should not be used.", "Submission after the due date is not permitted.")
+        if m_pro := _PROHIBITION_RE.match(sent):
+            subj_slug = _slug(m_pro.group("subj"))
+            seq += 1
+            fid = f"F_{doc_id}_{safe_cid}_{seq}"
+            fact = Fact(
+                id=fid,
+                predicate="prohibited_action",
+                args=[Atom(subj_slug), Str(sent)],
+                truth="true",
+                source=sent_prov,
+                confidence=0.90,
+                origin="extracted",
+            )
+            items.append(
+                ExtractedItem(
+                    id=fid,
+                    item_type="fact",
+                    fact=fact,
+                    pattern_id="gen_universal_prohibition",
+                    clause_id=clause.id,
+                    confidence=0.90,
+                )
+            )
+            sent_matched = True
+
+        # 4. General IF ... THEN / conditional rule or Obligation
+        if m_cond := _IF_THEN_RE.match(sent):
+            cond_slug = _slug(m_cond.group("cond"), max_words=5)
+            eff_slug = _slug(m_cond.group("effect"), max_words=5)
+            if cond_slug != eff_slug:
+                seq += 1
+                rid = f"RG_{doc_id}_{safe_cid}_{seq}"
+                rule = Rule(
+                    id=rid,
+                    head=PredicateAtom(predicate=eff_slug, args=[Atom("applicable"), Atom("yes")]),
+                    body=[PosLiteral(atom=PredicateAtom(predicate=cond_slug, args=[Atom("applicable")]))],
+                    priority=5,
+                    kind="defeasible",
+                    source=sent_prov,
+                    origin="extracted",
+                )
+                items.append(
+                    ExtractedItem(
+                        id=rid,
+                        item_type="rule",
+                        rule=rule,
+                        pattern_id="gen_universal_conditional",
+                        clause_id=clause.id,
+                        confidence=0.84,
+                    )
+                )
+                sent_matched = True
+        elif (m_obl := _OBLIGATION_RE.match(sent)) and not sent_matched:
+            subj_slug = _slug(m_obl.group("subj"))
+            seq += 1
+            fid = f"F_{doc_id}_{safe_cid}_{seq}"
+            fact = Fact(
+                id=fid,
+                predicate="mandatory_rule",
+                args=[Atom(subj_slug), Str(sent)],
+                truth="true",
+                source=sent_prov,
+                confidence=0.86,
+                origin="extracted",
+            )
+            items.append(
+                ExtractedItem(
+                    id=fid,
+                    item_type="fact",
+                    fact=fact,
+                    pattern_id="gen_universal_obligation",
+                    clause_id=clause.id,
+                    confidence=0.86,
+                )
+            )
+            sent_matched = True
+
+        if sent_matched:
+            structured_match = True
+
+    # 5. Substantive narrative fallback so every uploaded clause is deterministically queryable via KB
+    if not structured_match and len(text) >= 18:
+        seq += 1
+        fid = f"F_{doc_id}_{safe_cid}_{seq}"
+        topic_slug = _slug(text, max_words=5)
+        fact = Fact(
+            id=fid,
+            predicate="clause_statement",
+            args=[Atom(topic_slug), Str(text)],
+            truth="true",
+            source=prov,
+            confidence=0.82,
+            origin="extracted",
+        )
+        items.append(
+            ExtractedItem(
+                id=fid,
+                item_type="fact",
+                fact=fact,
+                pattern_id="gen_clause_statement",
+                clause_id=clause.id,
+                confidence=0.82,
+            )
+        )
+
+    return items, structured_match
+
+
+def _looks_like_kv_row(cells: list[str], hdrs: list[str]) -> bool:
+    """Return True if a 2-col or 4-col header row itself holds Key-Value metadata rather than column names."""
+    non_empty = [c for c in cells if c]
+    if len(non_empty) == 2 and not any(w in non_empty[0].lower() for w in ("column", "header", "section", "metric", "item", "sl")):
+        return True
+    if len(cells) == 4 and all(cells):
+        # e.g. ['Course Code', 'AID201A', 'Course Title', 'Artificial Intelligence']
+        # vs column headers like ['Section', 'Component', 'Max Marks', 'Weight']
+        c1 = cells[1]
+        if any(ch.isdigit() for ch in c1) or c1.isupper() or len(c1) >= 18:
+            return True
+    return len(non_empty) == 2 and hdrs == cells
+
+
+def _extract_generic_table_items(
+    doc_id: str,
+    table: Table,
+    counter_start: int,
+) -> list[ExtractedItem]:
+    """Extract facts from arbitrary layout/key-value/rubric tables when no domain TablePatternSpec matched."""
+    items: list[ExtractedItem] = []
+    seq = counter_start
+    seen_pairs: set[tuple[str, str]] = set()
+    hdrs = [h.strip() for h in table.headers]
+    non_empty_hdrs = [h for h in hdrs if h]
+
+    candidate_rows: list[list[str]] = []
+    if non_empty_hdrs and _looks_like_kv_row(hdrs, hdrs):
+        candidate_rows.append(hdrs)
+    candidate_rows.extend(table.rows)
+
+    for r_idx, row in enumerate(candidate_rows):
+        cells = [c.strip() for c in row]
+        non_empty = [c for c in cells if c]
+        if len(non_empty) < 2:
+            continue
+        prov = Provenance(
+            doc_id=doc_id,
+            page=table.page,
+            clause_id=table.clause_id or table.id,
+            span_text=" | ".join(non_empty),
+        )
+
+        # Case A: Clean 4-col key-value row like ['Course Code', 'AID201A', 'Course Title', 'Artificial Intelligence']
+        # or 2-col ['Semester/Batch', '3rd /2025']
+        is_key_val_shape = (
+            len(non_empty) == 2
+            or (
+                len(cells) == 4
+                and len(non_empty) == 4
+                and _parse_numeric_token(cells[0]) is None
+                and _parse_numeric_token(cells[2]) is None
+                and len(cells[0]) > 2
+            )
+        )
+        if is_key_val_shape and (
+            len(non_empty_hdrs) <= 1 or len(cells) >= 4
+        ):
+            # Look at raw adjacent non-empty pairs or 0->1, 2->3 when 4 cells
+            pairs: list[tuple[str, str]] = []
+            if len(cells) == 4 and cells[0] and cells[1] and not cells[2] and not cells[3]:
+                pairs.append((cells[0], cells[1]))
+            elif len(cells) == 4 and cells[0] and cells[1] and cells[2] and cells[3]:
+                pairs.append((cells[0], cells[1]))
+                pairs.append((cells[2], cells[3]))
+            elif len(non_empty) == 2:
+                pairs.append((non_empty[0], non_empty[1]))
+
+            emitted_kv = False
+            for k_raw, v_raw in pairs:
+                if len(k_raw) > 65 or k_raw.lower() in {"sections", "marking scheme", "remarks"}:
+                    continue
+                k_slug = _slug(k_raw)
+                if (k_slug, v_raw) in seen_pairs:
+                    continue
+                seen_pairs.add((k_slug, v_raw))
+                seq += 1
+                fid = f"FG_{doc_id}_{table.id}_kv{r_idx}_{seq}"
+                fact = Fact(
+                    id=fid,
+                    predicate="document_property",
+                    args=[Atom(k_slug), Str(v_raw)],
+                    truth="true",
+                    source=prov,
+                    confidence=0.90,
+                    origin="extracted",
+                )
+                items.append(
+                    ExtractedItem(
+                        id=fid,
+                        item_type="fact",
+                        fact=fact,
+                        pattern_id="gen_table_kv",
+                        clause_id=prov.clause_id,
+                        confidence=0.90,
+                    )
+                )
+                emitted_kv = True
+            if emitted_kv:
+                continue
+
+        # Case B: Multi-column tabular/rubric rows (e.g., ['A', 'Document Processing...', '3'] or header row inside body)
+        row_label = max(non_empty, key=len)
+        numeric_vals = [c for c in non_empty if c != row_label and _parse_numeric_token(c) is not None]
+        if numeric_vals:
+            val_num = _parse_numeric_token(numeric_vals[0])
+            assert val_num is not None
+            k_slug = _slug(row_label, max_words=8)
+            if (k_slug, numeric_vals[0]) not in seen_pairs:
+                seen_pairs.add((k_slug, numeric_vals[0]))
+                seq += 1
+                fid = f"FG_{doc_id}_{table.id}_row{r_idx}_{seq}"
+                tbl_slug = _slug(table.title or non_empty_hdrs[0] if non_empty_hdrs else "table", max_words=4)
+                fact = Fact(
+                    id=fid,
+                    predicate="table_fact",
+                    args=[Atom(tbl_slug), Atom(k_slug), Num(val_num)],
+                    truth="true",
+                    source=prov,
+                    confidence=0.89,
+                    origin="extracted",
+                )
+                items.append(
+                    ExtractedItem(
+                        id=fid,
+                        item_type="fact",
+                        fact=fact,
+                        pattern_id="gen_table_row",
+                        clause_id=prov.clause_id,
+                        confidence=0.89,
+                    )
+                )
+
+    return items
+
+
 def extract_document(
     doc: Document,
     patterns: Sequence[PatternSpec],
@@ -215,6 +605,7 @@ def extract_document(
     matched_clause_ids: set[str] = set()
     warnings: list[str] = []
     seq = 0
+    gen_seq = 0
 
     for clause in doc.clauses:
         if clause.kind == "heading":
@@ -292,11 +683,26 @@ def extract_document(
                     )
                 )
 
+        if not resolved_hits:
+            g_items, g_structured = _extract_generic_clause_items(doc.id, clause, gen_seq)
+            if g_items:
+                gen_seq += len(g_items)
+                items.extend(g_items)
+                if g_structured:
+                    matched_clause_ids.add(clause.id)
+
     table_items_count = 0
     for tbl in doc.tables:
         t_items = _extract_from_table(doc.id, tbl, table_patterns, ontology, seq)
+        is_generic_tbl = False
+        if not t_items:
+            t_items = _extract_generic_table_items(doc.id, tbl, gen_seq)
+            is_generic_tbl = bool(t_items)
         if t_items:
-            seq += len(t_items)
+            if is_generic_tbl:
+                gen_seq += len(t_items)
+            else:
+                seq += len(t_items)
             table_items_count += len(t_items)
             items.extend(t_items)
             if tbl.clause_id:
@@ -322,7 +728,7 @@ def extract_document(
 
 
 def populate_kb_from_items(store: KBStore, items: Sequence[ExtractedItem]) -> None:
-    """Load non-rejected ExtractedItems into a KBStore."""
+    """Load non-rejected ExtractedItems into a KBStore and register dynamic Concept metadata."""
     facts: list[Fact] = []
     rules: list[Rule] = []
     for item in items:
@@ -333,3 +739,38 @@ def populate_kb_from_items(store: KBStore, items: Sequence[ExtractedItem]) -> No
         elif item.rule is not None:
             rules.append(item.rule)
     store.load_bulk(facts=facts, rules=rules, actor="extractor")
+
+    # Dynamically register concepts for extracted predicates/topics (strictly derived from document)
+    for f in facts:
+        topic_id = f.predicate
+        if (
+            f.predicate in {"document_property", "numeric_limit", "table_fact", "prohibited_action", "mandatory_rule"}
+            and f.args
+            and isinstance(f.args[0], AtomTerm)
+        ):
+            topic_id = f.args[0].value
+        elif f.predicate == "clause_statement":
+            continue
+        if topic_id and topic_id not in store.concepts:
+            vtype: Literal["numeric", "string"] = (
+                "numeric"
+                if any(isinstance(a, NumTerm) for a in f.args)
+                else "string"
+            )
+            store.concepts[topic_id] = Concept(
+                id=topic_id,
+                label=topic_id.replace("_", " ").title(),
+                predicate=f.predicate,
+                value_type=vtype,
+                askable=(vtype == "numeric" or f.predicate in {"prohibited_action", "mandatory_rule"}),
+            )
+    for r in rules:
+        pred = r.head.predicate
+        if pred and pred not in store.concepts:
+            store.concepts[pred] = Concept(
+                id=pred,
+                label=pred.replace("_", " ").title(),
+                predicate=pred,
+                value_type="string",
+                askable=False,
+            )

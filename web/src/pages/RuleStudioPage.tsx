@@ -28,9 +28,9 @@ export function RuleStudioPage({ initialRuleId }: { initialRuleId?: string | nul
   const [dslError, setDslError] = useState<string | null>(null)
   const [diff, setDiff] = useState<{ added?: string[]; removed?: string[]; modified?: { id: string }[] } | null>(null)
 
-  // Rule Tester state
-  const [testGoal, setTestGoal] = useState('?- exam_eligible(me, Out).')
-  const [testFacts, setTestFacts] = useState('student(me)\nattendance(me, 72)\nmedical_leave_approved(me)')
+  // Rule Tester state (initialized strictly from live loaded rules)
+  const [testGoal, setTestGoal] = useState('')
+  const [testFacts, setTestFacts] = useState('')
   const [testOut, setTestOut] = useState<{
     valid_syntax: boolean
     error?: string
@@ -51,6 +51,9 @@ export function RuleStudioPage({ initialRuleId }: { initialRuleId?: string | nul
       setRules(rData.rules)
       setDslText(rData.dsl_text)
       setReviewItems(qData)
+      if (rData.rules.length > 0) {
+        setTestGoal((prev) => prev || `?- ${rData.rules[0].head.predicate}(applicable, Out).`)
+      }
     } catch (e) {
       setDslError(e instanceof Error ? e.message : 'Failed to load rules')
     }

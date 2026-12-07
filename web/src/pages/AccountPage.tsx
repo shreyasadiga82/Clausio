@@ -2,15 +2,13 @@ import { CheckCircle2, KeyRound, Mail, ShieldCheck } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api } from '../api/client'
 import { Badge, Button, Card, Input, SegmentedControl } from '../components/ui/Primitives'
-import { useClausio, type DensityMode, type ThemeMode } from '../context/ClausioContext'
+import { useClausio, type DensityMode } from '../context/ClausioContext'
 
 export function AccountPage() {
   const {
     currentUser,
     authStatus,
     refreshAuth,
-    theme,
-    setTheme,
     density,
     setDensity,
     syncRevision,
@@ -239,26 +237,8 @@ export function AccountPage() {
 
       {/* Display Preferences */}
       <Card className="space-y-4">
-        <h2 className="text-[15px] font-semibold">Appearance &amp; Workspace Preferences</h2>
+        <h2 className="text-[15px] font-semibold">Workspace Preferences</h2>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-[13px] font-medium">Color Theme</div>
-            <div className="text-[12px] text-[var(--text-3)]">
-              Designed Dark &amp; Light parity meeting WCAG AA contrast.
-            </div>
-          </div>
-          <SegmentedControl
-            value={theme}
-            onChange={(v) => setTheme(v as ThemeMode)}
-            ariaLabel="Color Theme"
-            options={[
-              { value: 'dark', label: 'Dark' },
-              { value: 'light', label: 'Light' },
-            ]}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-3">
           <div>
             <div className="text-[13px] font-medium">Information Density</div>
             <div className="text-[12px] text-[var(--text-3)]">

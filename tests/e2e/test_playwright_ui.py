@@ -1,4 +1,4 @@
-"""Playwright browser UI suite testing Auth, Admin/User role separation, live SSE sync, dark/light screenshots."""
+"""Playwright browser UI suite verifying Dark-only 3D UI, Auth, Admin/User RBAC separation, and live SSE sync."""
 
 from __future__ import annotations
 
@@ -140,25 +140,23 @@ def test_playwright_auth_rbac_sync_and_screens(tmp_path: Path) -> None:
                 ("settings", "/settings"),
             ]
 
-            for theme in ("dark", "light"):
-                for name, path in admin_routes:
-                    page.goto(f"http://127.0.0.1:{web_port}{path}", wait_until="networkidle")
-                    page.evaluate(
-                        f"document.documentElement.setAttribute('data-theme', '{theme}'); "
-                        f"window.localStorage.setItem('clausio.theme', '{theme}');"
+            for name, path in admin_routes:
+                page.goto(f"http://127.0.0.1:{web_port}{path}", wait_until="networkidle")
+                if name == "ask":
+                    box = page.locator("[data-clausio-ask-input]")
+                    box.fill(
+                        "What if my attendance is 68% and I obtain Dean-approved Medical Leave — will I be allowed to take the End-Semester Exam?"
                     )
-                    if name == "ask" and theme == "dark":
-                        box = page.locator("[data-clausio-ask-input]")
-                        box.fill(
-                            "What if my attendance is 68% and I obtain Dean-approved Medical Leave — will I be allowed to take the End-Semester Exam?"
-                        )
-                        box.press("Enter")
-                        page.wait_for_selector("text=Reasoning Steps", timeout=10000)
-                    page.wait_for_timeout(400)
-                    page.screenshot(
-                        path=str(SCREENSHOT_DIR / f"{name}_{theme}.png"),
-                        full_page=False,
-                    )
+                    box.press("Enter")
+                    page.wait_for_selector("text=Reasoning Steps", timeout=10000)
+                page.wait_for_timeout(450)
+                page.screenshot(
+                    path=str(SCREENSHOT_DIR / f"{name}_dark.png"),
+                    full_page=False,
+                )
+
+            # Confirm light theme toggle does NOT exist anywhere
+            assert page.locator("button[aria-label*='light' i]").count() == 0
 
             # Responsive check
             for vw, vh in ((1920, 1080), (1280, 800), (1024, 768)):
@@ -171,9 +169,10 @@ def test_playwright_auth_rbac_sync_and_screens(tmp_path: Path) -> None:
             page.set_viewport_size({"width": 1440, "height": 900})
             page.click("button[aria-label='Sign out']")
             page.wait_for_selector("text=Single Sign-On Providers", timeout=10000)
+            page.wait_for_timeout(350)
             page.screenshot(path=str(SCREENSHOT_DIR / "auth_login_dark.png"), full_page=False)
 
-            page.click("div[role='radiogroup'] button:has-text('Register'), button:has-text('Register')")
+            page.click("button:has-text('Register')")
             page.fill("input[placeholder='Your name']", "Alex Student")
             page.fill("input[placeholder='you@domain.com']", "student@clausio.local")
             page.fill("input[placeholder='At least 8 characters']", "StudentPass123!")
@@ -190,7 +189,7 @@ def test_playwright_auth_rbac_sync_and_screens(tmp_path: Path) -> None:
             page.goto(f"http://127.0.0.1:{web_port}/kb", wait_until="networkidle")
             page.wait_for_selector("text=User Portal", timeout=8000)
             assert page.url.endswith("/") or page.url.endswith("/home")
-
+            page.wait_for_timeout(350)
             page.screenshot(path=str(SCREENSHOT_DIR / "user_home_dark.png"), full_page=False)
 
             # User asks a question and sees it in My History
@@ -202,6 +201,7 @@ def test_playwright_auth_rbac_sync_and_screens(tmp_path: Path) -> None:
 
             page.click("aside nav button:has-text('My History')")
             page.wait_for_selector("text=What is the minimum attendance requirement", timeout=8000)
+            page.wait_for_timeout(350)
             page.screenshot(path=str(SCREENSHOT_DIR / "user_history_dark.png"), full_page=False)
 
             assert not page_errors, f"Uncaught page errors: {page_errors}"

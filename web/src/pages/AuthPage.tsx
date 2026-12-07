@@ -1,13 +1,15 @@
-import { KeyRound, Lock, Mail, Moon, ShieldCheck, Sun, UserPlus } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { KeyRound, Lock, Mail, ShieldCheck, UserPlus } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '../api/client'
-import { Badge, Button, Card, Input, SegmentedControl } from '../components/ui/Primitives'
+import { Tilt3DCard } from '../components/ui/Motion3D'
+import { Badge, Button, Input, SegmentedControl } from '../components/ui/Primitives'
 import { useClausio } from '../context/ClausioContext'
 
 type AuthMode = 'login' | 'otp' | 'register' | 'reset'
 
 export function AuthPage() {
-  const { authStatus, refreshAuth, theme, toggleTheme, pushToast } = useClausio()
+  const { authStatus, refreshAuth, pushToast } = useClausio()
   const bootstrapRequired = Boolean(authStatus?.bootstrap_admin_required)
   const providers = authStatus?.providers
 
@@ -129,22 +131,33 @@ export function AuthPage() {
   }
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center bg-[var(--bg)] px-4 py-10 text-[var(--text-1)]">
-      <div className="absolute right-5 top-5">
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-          className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface-1)] text-[var(--text-2)] hover:border-[var(--border-strong)] hover:text-[var(--text-1)] cursor-pointer"
-        >
-          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </button>
+    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[var(--bg)] px-4 py-10 text-[var(--text-1)]">
+      {/* 3D Perspective Architectural Floor & Soft Teal Spotlight */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-[44%] h-[65vh] opacity-75"
+      >
+        <div className="grid-floor-3d h-full w-full" />
       </div>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-1/2 top-1/3 h-[420px] w-[520px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-35 blur-3xl"
+        style={{ background: 'radial-gradient(circle, rgba(94,234,212,0.18), transparent 70%)' }}
+      />
 
-      <div className="w-full max-w-[440px] space-y-6">
-        {/* Brand Header */}
+      <motion.div
+        initial={{ opacity: 0, y: 16, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 280, damping: 26 }}
+        className="relative z-10 w-full max-w-[440px] space-y-6"
+      >
+        {/* Floating 3D Brand Header */}
         <div className="flex flex-col items-center text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-[14px] border border-[var(--border)] bg-[var(--surface-1)]">
+          <motion.div
+            whileHover={{ rotateX: 10, rotateY: -10, scale: 1.06 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 20 }}
+            className="animate-float-slow mb-3 flex h-13 w-13 items-center justify-center rounded-[15px] border border-[var(--border-strong)] bg-[var(--surface-1)] shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_14px_30px_rgba(0,0,0,0.65),0_0_24px_rgba(94,234,212,0.14)]"
+          >
             <svg viewBox="0 0 28 28" className="h-7 w-7" aria-hidden="true" fill="none">
               <path
                 d="M14 2L24.5 8V20L14 26L3.5 20V8L14 2Z"
@@ -159,7 +172,7 @@ export function AuthPage() {
                 strokeLinecap="round"
               />
             </svg>
-          </div>
+          </motion.div>
           <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-[var(--text-1)]">
             Clausio
           </h1>
@@ -170,7 +183,7 @@ export function AuthPage() {
           </p>
         </div>
 
-        <Card className="space-y-5 p-6">
+        <Tilt3DCard maxTilt={2.2} liftOnHover={false} className="space-y-5 p-6">
           {errorMsg && (
             <div
               role="alert"
@@ -260,7 +273,16 @@ export function AuthPage() {
               />
 
               {(mode === 'login' || mode === 'register') && (
-                <form onSubmit={handlePasswordSubmit} className="space-y-3.5">
+                <motion.div
+                  key={mode}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.14 }}
+                >
+                <form
+                  onSubmit={handlePasswordSubmit}
+                  className="space-y-3.5"
+                >
                   {mode === 'register' && (
                     <label className="block space-y-1 text-[12px] text-[var(--text-2)]">
                       <span>Full Name</span>
@@ -323,6 +345,7 @@ export function AuthPage() {
                     </div>
                   )}
                 </form>
+                </motion.div>
               )}
 
               {(mode === 'otp' || mode === 'reset') && (
@@ -453,8 +476,8 @@ export function AuthPage() {
               </div>
             </>
           )}
-        </Card>
-      </div>
+        </Tilt3DCard>
+      </motion.div>
     </div>
   )
 }

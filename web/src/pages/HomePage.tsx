@@ -29,9 +29,9 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import heroArchitectureUrl from '../assets/hero-architecture.svg'
 import type { RouteKey } from '../components/CommandPalette'
 import { CytoscapeKBGraph } from '../components/CytoscapeKBGraph'
+import { HeroScene3D } from '../components/ui/Motion3D'
 import { EmptyState, ErrorState, Skeleton } from '../components/ui/Overlays'
 import { Badge, Button, Card, MetricCard } from '../components/ui/Primitives'
 import { useClausio } from '../context/ClausioContext'
@@ -163,19 +163,14 @@ export function HomePage({
       {/* Row 1: Hero Card + 3 Stacked Live Metric Cards */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <motion.section
-          initial={reduced ? false : { opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          initial={reduced ? false : { opacity: 0, y: 10, scale: 0.992 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
           style={{ background: 'var(--hero-gradient)' }}
-          className="relative overflow-hidden rounded-[24px] border border-[var(--border)] shadow-[var(--inner-highlight),var(--shadow-card)] lg:col-span-8"
+          className="surface-card-3d relative overflow-hidden rounded-[24px] lg:col-span-8"
         >
           <div className="hero-grain pointer-events-none absolute inset-0" />
-          <img
-            src={heroArchitectureUrl}
-            alt=""
-            aria-hidden="true"
-            className="pointer-events-none absolute right-0 top-0 h-full w-[58%] object-cover opacity-35 dark:opacity-75"
-          />
+          <HeroScene3D />
           <div className="relative z-10 flex h-full flex-col justify-between p-6 md:p-8">
             <div className="max-w-xl">
               <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--surface-2)]/85 px-3 py-1 text-[11px] font-medium text-[var(--text-2)]">
@@ -311,7 +306,7 @@ export function HomePage({
                   key={q.title}
                   type="button"
                   onClick={() => onNavigate(q.route)}
-                  className="flex flex-col justify-between rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-left transition-all hover:-translate-y-px hover:border-[var(--border-strong)] cursor-pointer"
+                  className="btn-3d-secondary flex flex-col justify-between rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[var(--border-strong)] cursor-pointer"
                 >
                   <div className="flex items-center justify-between">
                     {q.icon}
@@ -477,7 +472,7 @@ export function HomePage({
                 key={q.title}
                 type="button"
                 onClick={() => onNavigate(q.route)}
-                className="flex flex-col justify-between rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-left transition-all hover:-translate-y-px hover:border-[var(--border-strong)] cursor-pointer"
+                className="btn-3d-secondary flex flex-col justify-between rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-left transition-all duration-150 hover:-translate-y-0.5 hover:border-[var(--border-strong)] cursor-pointer"
               >
                 <div className="flex items-center justify-between">
                   {q.icon}

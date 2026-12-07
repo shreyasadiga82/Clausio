@@ -1,3 +1,4 @@
+import { motion, useReducedMotion } from 'framer-motion'
 import {
   BarChart3,
   BookOpen,
@@ -8,14 +9,12 @@ import {
   Keyboard,
   LogOut,
   MessageSquare,
-  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
   Settings,
   ShieldAlert,
   ShieldCheck,
-  Sun,
   UploadCloud,
   UserCheck,
   Users,
@@ -65,8 +64,6 @@ export function AppShell({
   children: ReactNode
 }) {
   const {
-    theme,
-    toggleTheme,
     currentUser,
     isAdmin,
     logout,
@@ -83,6 +80,7 @@ export function AppShell({
     setShortcutsOpen,
   } = useClausio()
 
+  const reduced = useReducedMotion()
   const [collapsed, setCollapsed] = useState(false)
   const navItems = isAdmin ? ADMIN_NAV_ITEMS : USER_NAV_ITEMS
 
@@ -241,18 +239,29 @@ export function AppShell({
                   onClick={() => onNavigate(item.id)}
                   title={collapsed ? item.label : undefined}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex w-full items-center justify-between rounded-[10px] px-2.5 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
+                  className={`relative flex w-full items-center justify-between rounded-[10px] px-2.5 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent)]/25'
-                      : 'text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-[var(--text-1)] border border-transparent'
+                      ? 'text-[var(--accent)]'
+                      : 'text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-[var(--text-1)]'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 truncate">
+                  {active && (
+                    <motion.span
+                      layoutId="sidebar-nav-pill"
+                      transition={
+                        reduced
+                          ? { duration: 0.01 }
+                          : { type: 'spring', stiffness: 380, damping: 30 }
+                      }
+                      className="absolute inset-0 rounded-[10px] border border-[var(--accent)]/30 bg-[var(--accent-soft)] shadow-[inset_0_1px_0_rgba(94,234,212,0.16),0_4px_14px_rgba(0,0,0,0.35)]"
+                    />
+                  )}
+                  <span className="relative z-10 flex items-center gap-2.5 truncate">
                     {item.icon}
                     {!collapsed && <span>{item.label}</span>}
                   </span>
                   {!collapsed && item.shortcut && (
-                    <span className="font-mono text-[10px] text-[var(--text-3)]">
+                    <span className="relative z-10 font-mono text-[10px] text-[var(--text-3)]">
                       {item.shortcut}
                     </span>
                   )}
@@ -371,17 +380,22 @@ export function AppShell({
               className="hidden sm:inline-flex"
             />
             <Badge tone={liveSynced ? 'success' : 'warning'} mono className="hidden md:inline-flex">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  liveSynced ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
-                }`}
-              />
+              <span className="relative flex h-2 w-2 items-center justify-center">
+                {liveSynced && (
+                  <span className="absolute inset-0 rounded-full bg-[var(--success)] animate-pulse-halo" />
+                )}
+                <span
+                  className={`relative h-1.5 w-1.5 rounded-full ${
+                    liveSynced ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
+                  }`}
+                />
+              </span>
               rev v{syncRevision} · KB v{kbVersion}
             </Badge>
             <button
               type="button"
               onClick={() => onNavigate('account')}
-              className="hidden lg:inline-flex items-center gap-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-2)] hover:border-[var(--border-strong)] hover:text-[var(--text-1)] cursor-pointer"
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-2)] hover:border-[var(--border-strong)] hover:text-[var(--text-1)] cursor-pointer btn-3d-secondary"
             >
               <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
               <span>{currentUser?.name}</span>
@@ -391,18 +405,9 @@ export function AppShell({
               onClick={() => setShortcutsOpen(true)}
               aria-label="Keyboard shortcuts"
               title="Keyboard shortcuts (?)"
-              className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-2)] hover:border-[var(--border-strong)] hover:text-[var(--text-1)] cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-2)] hover:border-[var(--border-strong)] hover:text-[var(--text-1)] cursor-pointer btn-3d-secondary"
             >
               <Keyboard className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-              className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-2)] hover:border-[var(--border-strong)] hover:text-[var(--text-1)] cursor-pointer"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
           </div>
         </header>

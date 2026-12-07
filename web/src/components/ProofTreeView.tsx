@@ -47,16 +47,19 @@ function TreeNode({
           : ''
       }
     >
-      <div
+      <motion.div
         role="treeitem"
         aria-expanded={hasChildren ? open : undefined}
         onClick={() => onSelectNode?.(node)}
-        className={`my-1.5 flex items-start gap-2 rounded-[10px] border p-2.5 text-[12px] transition-colors ${
+        initial={reduced ? false : { opacity: 0, x: -6 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ duration: 0.2, delay: Math.min(depth * 0.04, 0.2) }}
+        className={`my-1.5 flex items-start gap-2 rounded-[10px] border p-2.5 text-[12px] transition-all duration-150 ${
           isDefeated
             ? 'border-[var(--danger)]/25 bg-[var(--danger-soft)]/50 opacity-80'
             : isSelected
-              ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50'
-              : 'border-[var(--border)] bg-[var(--surface-2)] hover:border-[var(--border-strong)]'
+              ? 'border-[var(--accent)] bg-[var(--accent-soft)]/50 shadow-[0_0_0_1px_rgba(94,234,212,0.2),0_6px_16px_rgba(0,0,0,0.4)]'
+              : 'border-[var(--border)] bg-[var(--surface-2)] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] hover:border-[var(--border-strong)] hover:-translate-y-px'
         } ${onSelectNode ? 'cursor-pointer' : ''}`}
       >
         {hasChildren ? (
@@ -132,7 +135,7 @@ function TreeNode({
           )}
           {node.note && <div className="mt-1 text-[11px] text-[var(--text-2)]">{node.note}</div>}
         </div>
-      </div>
+      </motion.div>
 
       <AnimatePresence initial={false}>
         {open && hasChildren && (

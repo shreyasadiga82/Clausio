@@ -185,6 +185,127 @@ def _inspect_kb_policy(
                         proof_trees=[pnode],
                     )
 
+    # 1.5 Universal arbitrary-document grounded KB inspection (runs BEFORE generic count aggregation!)
+    if (
+        compiled.goal is not None
+        and compiled.goal.predicate
+        in {
+            "document_property",
+            "numeric_limit",
+            "table_fact",
+            "prohibited_action",
+            "mandatory_rule",
+            "clause_statement",
+        }
+        and compiled.goal.args
+        and isinstance(compiled.goal.args[0], AtomTerm)
+    ):
+        g_pred = compiled.goal.predicate
+        key0 = compiled.goal.args[0]
+        cands = [
+            f
+            for f in engine.kb.query_facts(predicate=g_pred, arg0=key0)
+            if f.source.clause_id
+        ]
+        if (
+            g_pred == "table_fact"
+            and len(compiled.goal.args) >= 2
+            and isinstance(compiled.goal.args[1], AtomTerm)
+        ):
+            key1 = compiled.goal.args[1].value
+            exact_rows = [
+                f for f in cands if len(f.args) >= 2 and isinstance(f.args[1], AtomTerm) and f.args[1].value == key1
+            ]
+            if exact_rows:
+                cands = exact_rows
+        if cands:
+            fact = cands[0]
+            pnode = ProofNode(
+                goal=format_atom(PredicateAtom(predicate=fact.predicate, args=fact.args)),
+                status="fact",
+                source=fact.source,
+            )
+            conf = compute_confidence(compiled.matched_concepts, [pnode], engine.kb)
+            cits = _dedup_citations([fact.source])
+            step = (
+                f"Fact from {fact.source.doc_id or 'document'} "
+                f"(Clause {fact.source.clause_id}, p.{fact.source.page}): {fact.source.span_text}"
+            )
+            is_polar_q = compiled.intent == "yes_no_eligibility" or _has_polar_tail(
+                compiled.raw_question
+            )
+            if g_pred == "prohibited_action":
+                clause_txt = (
+                    fact.args[1].value
+                    if len(fact.args) >= 2 and isinstance(fact.args[1], StrTerm)
+                    else fact.source.span_text
+                )
+                asks_perm = any(
+                    w in q_lower
+                    for w in ("allowed", "permitted", "can i", "may i", "are ", "is ")
+                ) and "prohibited" not in q_lower and "forbidden" not in q_lower
+                v_proh: Literal["yes", "no", "value"] = "no" if (is_polar_q and asks_perm) else "yes"
+                ans_txt = (
+                    f"No — prohibited ({clause_txt})" if v_proh == "no" else clause_txt
+                )
+                return AnswerCard(
+                    verdict=v_proh,
+                    one_line_answer=ans_txt,
+                    step_by_step_reasoning=[step],
+                    citations=cits,
+                    confidence=conf,
+                    understood_summary=compiled.understood_summary,
+                    proof_trees=[pnode],
+                )
+            if g_pred == "mandatory_rule":
+                clause_txt = (
+                    fact.args[1].value
+                    if len(fact.args) >= 2 and isinstance(fact.args[1], StrTerm)
+                    else fact.source.span_text
+                )
+                v_mand: Literal["yes", "no", "value"] = "yes" if is_polar_q else "value"
+                ans_txt = f"Yes — required ({clause_txt})" if v_mand == "yes" else clause_txt
+                return AnswerCard(
+                    verdict=v_mand,
+                    one_line_answer=ans_txt,
+                    step_by_step_reasoning=[step],
+                    citations=cits,
+                    confidence=conf,
+                    understood_summary=compiled.understood_summary,
+                    proof_trees=[pnode],
+                )
+            if g_pred == "numeric_limit" and len(fact.args) >= 3:
+                op_val = fact.args[1].value if isinstance(fact.args[1], AtomTerm) else "=="
+                num_term = fact.args[2]
+                val_rendered = format_rt_term(to_rt_term(num_term))
+                prefix = "Maximum " if op_val == "<=" else "Minimum " if op_val == ">=" else ""
+                ans_txt = f"{prefix}{val_rendered}"
+                return AnswerCard(
+                    verdict="value",
+                    one_line_answer=ans_txt,
+                    step_by_step_reasoning=[step],
+                    citations=cits,
+                    confidence=conf,
+                    understood_summary=compiled.understood_summary,
+                    proof_trees=[pnode],
+                )
+            # document_property / table_fact / clause_statement
+            bound_term = fact.args[-1]
+            val_rendered = (
+                bound_term.value
+                if isinstance(bound_term, StrTerm)
+                else format_rt_term(to_rt_term(bound_term))
+            )
+            return AnswerCard(
+                verdict="value",
+                one_line_answer=val_rendered,
+                step_by_step_reasoning=[step],
+                citations=cits,
+                confidence=conf,
+                understood_summary=compiled.understood_summary,
+                proof_trees=[pnode],
+            )
+
     # 2. Aggregation over KB facts/rules (count / sum)
     if compiled.intent == "aggregation":
         # Check if summing multiple fee/numeric facts matched in question
@@ -417,10 +538,24 @@ def compose_answer(
             )
             assumptions.append(f"Assumed student({compiled.subject})")
 
-    # 2. General KB inspection for definition/comparison/aggregation or scenario-free lookup/numeric
+    # 2. General KB inspection for definition/comparison/aggregation or scenario-free lookup/numeric/yes_no on universal facts
     has_scenario_facts = bool(compiled.provided_facts)
-    if compiled.intent in {"definition", "comparison", "aggregation"} or (
-        compiled.intent in {"lookup", "numeric"} and not has_scenario_facts
+    is_universal_goal = bool(
+        goal is not None
+        and goal.predicate
+        in {
+            "document_property",
+            "numeric_limit",
+            "table_fact",
+            "prohibited_action",
+            "mandatory_rule",
+            "clause_statement",
+        }
+    )
+    if (
+        compiled.intent in {"definition", "comparison", "aggregation"}
+        or (compiled.intent in {"lookup", "numeric"} and not has_scenario_facts)
+        or (is_universal_goal and not has_scenario_facts)
     ):
         inspected = _inspect_kb_policy(compiled, engine, allow_abstention=allow_abstention)
         if inspected is not None:

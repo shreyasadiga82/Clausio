@@ -3,13 +3,11 @@ import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { ConfirmDialog, Skeleton } from '../components/ui/Overlays'
 import { Badge, Button, Card, Input, SegmentedControl, Slider, Toggle } from '../components/ui/Primitives'
-import { useClausio, type DensityMode, type ThemeMode } from '../context/ClausioContext'
+import { useClausio, type DensityMode } from '../context/ClausioContext'
 import type { AppSettings } from '../types/clausio'
 
 export function SettingsPage() {
   const {
-    theme,
-    setTheme,
     density,
     setDensity,
     settings,
@@ -126,18 +124,6 @@ export function SettingsPage() {
       {/* Appearance */}
       <Card className="space-y-4">
         <h2 className="text-[15px] font-semibold">Appearance &amp; Units</h2>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[13px] text-[var(--text-2)]">Theme Mode</span>
-          <SegmentedControl<ThemeMode>
-            value={theme}
-            onChange={setTheme}
-            ariaLabel="Theme mode"
-            options={[
-              { value: 'dark', label: 'Dark (Default)' },
-              { value: 'light', label: 'Light Parity' },
-            ]}
-          />
-        </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-[13px] text-[var(--text-2)]">Layout Density</span>
           <SegmentedControl<DensityMode>

@@ -117,8 +117,9 @@ class AppState:
             load_intent_specs(intents_path) if intents_path.is_file() else []
         )
         self.kb = KBStore()
-        for c in self.ontology.concepts.values():
-            self.kb.concepts[c.id] = c
+        if preload_corpus:
+            for c in self.ontology.concepts.values():
+                self.kb.concepts[c.id] = c
 
         self.documents: dict[str, Document] = {}
         self.extraction_reports: dict[str, ExtractionReport] = {}
@@ -181,6 +182,7 @@ class AppState:
             for r in self.kb.rules.values():
                 if r.source.doc_id:
                     self.kb.doc_ids.add(r.source.doc_id)
+            self._sync_active_concepts()
 
     def persist_kb_and_sync(
         self,
@@ -243,8 +245,6 @@ class AppState:
     def reset_workspace(self, *, actor_id: str | None = None) -> None:
         """Clear loaded documents, facts, rules, and review items while retaining accounts."""
         self.kb = KBStore()
-        for c in self.ontology.concepts.values():
-            self.kb.concepts[c.id] = c
         self.documents.clear()
         self.extraction_reports.clear()
         self.review_queue = ReviewQueue()
@@ -261,6 +261,8 @@ class AppState:
 
     def _bootstrap_corpus(self) -> None:
         """Internal corpus loader used ONLY by explicit tests/CLI eval (never on production boot)."""
+        for c in self.ontology.concepts.values():
+            self.kb.concepts[c.id] = c
         corpus_dir = ROOT / "data" / "corpus"
         if not corpus_dir.is_dir():
             return
@@ -287,6 +289,20 @@ class AppState:
                     route="/rules",
                 )
 
+    def _sync_active_concepts(self) -> None:
+        """Populate KBStore.concepts strictly from extracted facts/rules + matching ontology specs."""
+        active_preds = {r.head.predicate for r in self.kb.rules.values()} | {
+            f.predicate for f in self.kb.facts.values()
+        }
+        for r in self.kb.rules.values():
+            for lit in r.body:
+                atom = getattr(lit, "atom", None)
+                if atom is not None:
+                    active_preds.add(atom.predicate)
+        for cid, c in self.ontology.concepts.items():
+            if (c.predicate or cid) in active_preds and cid not in self.kb.concepts:
+                self.kb.concepts[cid] = c
+
     def ingest_and_extract(
         self,
         path: Path,
@@ -302,6 +318,7 @@ class AppState:
         for item in report.items:
             self.review_queue.items[item.id] = item
         populate_kb_from_items(self.kb, report.items)
+        self._sync_active_concepts()
         self.sessions.clear()
         self.storage.save_document(doc.id, doc.model_dump(), report.model_dump(), uploaded_by)
         cov = round(report.coverage.clause_coverage_pct, 1)
@@ -346,16 +363,20 @@ class AppState:
         )
         return True
 
+    def active_ontology(self) -> Ontology:
+        """Return an Ontology scoped strictly to concepts present in the live KBStore."""
+        return Ontology(concepts=list(self.kb.concepts.values()))
+
     def engine(self) -> Engine:
-        """Return an Inference Engine bound to current KB and Ontology."""
-        return Engine(self.kb, ontology=self.ontology)
+        """Return an Inference Engine bound strictly to current KB and live active Ontology."""
+        return Engine(self.kb, ontology=self.active_ontology())
 
     def get_session(self, session_key: str) -> DialogueSession:
         """Get or create a DialogueSession scoped cleanly per user/session key."""
         sess = self.sessions.get(session_key)
         if sess is None:
             sess = DialogueSession(
-                ontology=self.ontology,
+                ontology=self.active_ontology(),
                 intent_specs=self.intent_specs,
                 kb=self.kb,
                 use_fuzzy=self.settings.use_fuzzy,
@@ -363,6 +384,7 @@ class AppState:
             )
             self.sessions[session_key] = sess
         else:
+            sess.ontology = self.active_ontology()
             sess.use_fuzzy = self.settings.use_fuzzy
             sess.allow_clarification = self.settings.allow_clarification
         return sess

@@ -1,7 +1,6 @@
 import cytoscape, { type Core, type ElementDefinition } from 'cytoscape'
 import { Focus, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useClausio } from '../context/ClausioContext'
 import type { KBView } from '../types/clausio'
 
 export type GraphLayoutMode = 'cose' | 'breadthfirst' | 'concentric'
@@ -29,7 +28,6 @@ export function CytoscapeKBGraph({
   conflictPairs?: [string, string][]
   onSelectNode?: (node: SelectedGraphNode) => void
 }) {
-  const { theme } = useClausio()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const cyRef = useRef<Core | null>(null)
   const [layout, setLayout] = useState<GraphLayoutMode>('cose')
@@ -147,15 +145,14 @@ export function CytoscapeKBGraph({
 
   useEffect(() => {
     if (!containerRef.current) return
-    const isDark = theme === 'dark'
-    const textCol = isDark ? '#E4E4E7' : '#0E0E11'
-    const edgeBase = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(14,14,17,0.25)'
-    const accent = isDark ? '#5EEAD4' : '#0D9488'
-    const info = isDark ? '#7DD3FC' : '#0369A1'
-    const warn = isDark ? '#FBBF24' : '#B45309'
-    const danger = isDark ? '#F87171' : '#B91C1C'
-    const conceptBg = isDark ? '#27272A' : '#E4E4E7'
-    const outlineCol = isDark ? '#111114' : '#FFFFFF'
+    const textCol = '#E4E4E7'
+    const edgeBase = 'rgba(255,255,255,0.22)'
+    const accent = '#5EEAD4'
+    const info = '#7DD3FC'
+    const warn = '#FBBF24'
+    const danger = '#F87171'
+    const conceptBg = '#27272A'
+    const outlineCol = '#111114'
 
     const cy = cytoscape({
       container: containerRef.current,
@@ -298,7 +295,7 @@ export function CytoscapeKBGraph({
 
     cyRef.current = cy
     return () => cy.destroy()
-  }, [elements, layout, theme, compact, onSelectNode])
+  }, [elements, layout, compact, onSelectNode])
 
   return (
     <div className="relative overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--surface-2)]">

@@ -246,6 +246,7 @@ export interface RequirementResult {
 }
 
 export interface EvalResults {
+  evaluated?: boolean
   total_questions: number
   overall_accuracy: number
   abstention_rate_on_unanswerable: number

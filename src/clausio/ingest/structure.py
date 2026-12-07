@@ -247,8 +247,10 @@ def build_clause_tree(
             last_numbered_clause = clause
 
     for block in blocks:
-        text = re.sub(r"\s+", " ", block.text).strip()
-        if not text:
+        # Strip private-use icon/Wingdings glyphs cleanly before structuring
+        cleaned = re.sub(r"[\uf000-\uf8ff]+", " ", block.text)
+        text = re.sub(r"\s+", " ", cleaned).strip()
+        if not text or not re.search(r"[A-Za-z0-9]", text):
             continue
 
         # 1. Multi-level dotted numbering: 1.1, 1.2.3, etc.

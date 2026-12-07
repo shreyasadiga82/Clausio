@@ -2,6 +2,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog'
 import * as HoverCardPrimitive from '@radix-ui/react-hover-card'
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import * as TooltipPrimitive from '@radix-ui/react-tooltip'
+import { AnimatePresence, motion } from 'framer-motion'
 import { AlertTriangle, Inbox, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useClausio } from '../../context/ClausioContext'
@@ -196,7 +197,6 @@ export function ConfirmDialog({
 
 export function ToastViewport() {
   const { toasts, dismissToast } = useClausio()
-  if (toasts.length === 0) return null
   const borderByVariant: Record<string, string> = {
     info: 'border-[var(--info)]/40',
     success: 'border-[var(--success)]/40',
@@ -208,29 +208,36 @@ export function ToastViewport() {
       aria-live="polite"
       className="fixed bottom-4 right-4 z-[60] flex w-80 flex-col gap-2"
     >
-      {toasts.map((t) => (
-        <div
-          key={t.id}
-          className={`flex items-start justify-between gap-3 rounded-[12px] border bg-[var(--surface-2)] p-3 shadow-[var(--shadow-popover)] ${
-            borderByVariant[t.variant || 'info']
-          }`}
-        >
-          <div>
-            <div className="text-[13px] font-medium text-[var(--text-1)]">{t.title}</div>
-            {t.description && (
-              <div className="mt-0.5 text-[12px] text-[var(--text-2)]">{t.description}</div>
-            )}
-          </div>
-          <button
-            type="button"
-            aria-label="Dismiss notification"
-            onClick={() => dismissToast(t.id)}
-            className="text-[var(--text-3)] hover:text-[var(--text-1)] cursor-pointer"
+      <AnimatePresence initial={false}>
+        {toasts.map((t) => (
+          <motion.div
+            layout
+            key={t.id}
+            initial={{ opacity: 0, x: 24, scale: 0.96 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 24, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            className={`surface-card-3d flex items-start justify-between gap-3 rounded-[12px] border bg-[var(--surface-2)] p-3 shadow-[var(--shadow-popover)] ${
+              borderByVariant[t.variant || 'info']
+            }`}
           >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      ))}
+            <div>
+              <div className="text-[13px] font-medium text-[var(--text-1)]">{t.title}</div>
+              {t.description && (
+                <div className="mt-0.5 text-[12px] text-[var(--text-2)]">{t.description}</div>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => dismissToast(t.id)}
+              className="text-[var(--text-3)] hover:text-[var(--text-1)] cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </motion.div>
+        ))}
+      </AnimatePresence>
     </div>
   )
 }
@@ -239,7 +246,7 @@ export function Skeleton({ className = 'h-4 w-full' }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`animate-pulse rounded-[8px] bg-[var(--surface-2)] ${className}`}
+      className={`animate-shimmer rounded-[8px] border border-[var(--border)] ${className}`}
     />
   )
 }
@@ -256,14 +263,22 @@ export function EmptyState({
   action?: ReactNode
 }) {
   return (
-    <div className="surface-card flex flex-col items-center justify-center px-6 py-12 text-center">
-      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-3)]">
-        {icon || <Inbox className="h-5 w-5" />}
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+      className="surface-card-3d flex flex-col items-center justify-center px-6 py-14 text-center"
+    >
+      <div className="relative mb-4 flex h-14 w-14 items-center justify-center">
+        <span className="absolute inset-0 rounded-[16px] border border-[var(--accent)]/25 bg-[var(--accent-soft)] animate-pulse-halo" />
+        <div className="relative flex h-12 w-12 items-center justify-center rounded-[14px] border border-[var(--border-strong)] bg-[var(--surface-2)] text-[var(--accent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_10px_24px_rgba(0,0,0,0.5)]">
+          {icon || <Inbox className="h-5 w-5" />}
+        </div>
       </div>
       <h3 className="text-[15px] font-semibold text-[var(--text-1)]">{title}</h3>
       <p className="mt-1 max-w-md text-[13px] text-[var(--text-2)]">{description}</p>
-      {action && <div className="mt-4">{action}</div>}
-    </div>
+      {action && <div className="mt-5">{action}</div>}
+    </motion.div>
   )
 }
 

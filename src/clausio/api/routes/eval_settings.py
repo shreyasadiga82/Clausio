@@ -118,6 +118,7 @@ def run_lightweight_gold_eval(state: AppState) -> dict[str, Any]:
         saved_payload = json.loads(saved_path.read_text(encoding="utf-8"))
 
     result: dict[str, Any] = {
+        "evaluated": True,
         "total_questions": total,
         "overall_accuracy": round(passed / max(1, total), 4),
         "abstention_rate_on_unanswerable": round(abstain_ok / max(1, abstain_tot), 4),
@@ -147,16 +148,23 @@ def get_eval_results(
     request: Request,
     _admin: Annotated[UserRecord, Depends(require_admin)],
 ) -> dict[str, Any]:
-    """Return latest cached evaluation metrics (or saved eval/reports/results.json if available)."""
+    """Return latest evaluation metrics run in this workspace, or explicit unevaluated state (zero demo numbers)."""
     state = _state(request)
     if state.eval_results:
-        return {**state.eval_results, "history": state.eval_history[-10:]}
-    saved = Path(ROOT / "eval" / "reports" / "results.json")
-    if saved.is_file():
-        data: dict[str, Any] = json.loads(saved.read_text(encoding="utf-8"))
-        data["history"] = state.eval_history[-10:]
-        return data
-    return run_lightweight_gold_eval(state)
+        return {"evaluated": True, **state.eval_results, "history": state.eval_history[-10:]}
+    return {
+        "evaluated": False,
+        "total_questions": 0,
+        "overall_accuracy": 0.0,
+        "abstention_rate_on_unanswerable": 0.0,
+        "mean_latency_ms": 0.0,
+        "categories": [],
+        "failures": [],
+        "ablation": [],
+        "scalability": [],
+        "history": [],
+        "llm_enabled": False,
+    }
 
 
 @router.get("/eval/report-pack.zip")

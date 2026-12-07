@@ -11,17 +11,19 @@ from pydantic import BaseModel, Field
 from clausio.kb.ontology import Ontology
 from clausio.kb.schema import (
     Atom,
+    AtomTerm,
     Fact,
     NegLiteral,
     Num,
     PosLiteral,
     PredicateAtom,
+    StrTerm,
     Term,
     Var,
     VarTerm,
 )
 from clausio.kb.store import KBStore
-from clausio.question.fuzzy import fuzzy_match_concepts
+from clausio.question.fuzzy import damerau_levenshtein, fuzzy_match_concepts
 from clausio.question.intents import IntentCandidate, IntentSpec, classify_intent
 from clausio.question.normalize import normalize_question
 from clausio.question.querylang import QueryMode, format_console_query
@@ -77,6 +79,249 @@ _SCENARIO_CUE_RE = re.compile(
     r"\b(?:with|without|if|assuming|suppose|given|when|during|after|before|my|who|has|have|had|having|won|i\s+have|i\s+scored|i\s+got|i\s+am|student\s+with|student\s+has|scored|obtains|pays|withdraws|commits|returns|maintains|files|exceeds)\b",
     re.IGNORECASE,
 )
+_GENERIC_TOPIC_STOPS = frozenset(
+    {
+        "what",
+        "which",
+        "who",
+        "whom",
+        "whose",
+        "when",
+        "where",
+        "why",
+        "how",
+        "is",
+        "are",
+        "was",
+        "were",
+        "am",
+        "be",
+        "been",
+        "being",
+        "do",
+        "does",
+        "did",
+        "can",
+        "could",
+        "will",
+        "would",
+        "shall",
+        "should",
+        "may",
+        "might",
+        "must",
+        "the",
+        "a",
+        "an",
+        "of",
+        "for",
+        "to",
+        "in",
+        "on",
+        "at",
+        "by",
+        "from",
+        "with",
+        "about",
+        "as",
+        "into",
+        "this",
+        "that",
+        "these",
+        "those",
+        "there",
+        "if",
+        "and",
+        "or",
+        "not",
+        "many",
+        "much",
+        "any",
+        "all",
+        "allowed",
+        "permitted",
+        "prohibited",
+        "forbidden",
+        "required",
+        "restricted",
+        "allocated",
+    }
+)
+_UNIVERSAL_FACT_PREDS = frozenset(
+    {
+        "document_property",
+        "numeric_limit",
+        "table_fact",
+        "prohibited_action",
+        "mandatory_rule",
+    }
+)
+
+
+def _det_stem(tok: str) -> str:
+    """Deterministic suffix stemmer (zero external NLP libraries)."""
+    if len(tok) <= 3:
+        return tok
+    if tok.endswith("ies") and len(tok) > 4:
+        return tok[:-3] + "y"
+    if tok.endswith(("ing", "ied")) and len(tok) > 5:
+        return tok[:-3]
+    if tok.endswith("ed") and len(tok) > 4:
+        return tok[:-2]
+    if tok.endswith("es") and len(tok) > 4:
+        return tok[:-2]
+    if tok.endswith("s") and not tok.endswith("ss") and len(tok) > 3:
+        return tok[:-1]
+    return tok
+
+
+def _token_overlap(q_stems: list[str], target_tokens: list[str]) -> tuple[int, int]:
+    """Return (exact_matches, fuzzy_matches) using deterministic stems + Damerau-Levenshtein <= 1."""
+    t_stems = {_det_stem(t) for t in target_tokens if len(t) >= 2}
+    exact = 0
+    fuzzy = 0
+    for qs in q_stems:
+        if qs in t_stems:
+            exact += 1
+        elif len(qs) >= 5 and any(len(ts) >= 5 and damerau_levenshtein(qs, ts) <= 1 for ts in t_stems):
+            fuzzy += 1
+    return exact, fuzzy
+
+
+def _match_generic_kb_goal(
+    tokens: list[str],
+    raw_question: str,
+    kb: KBStore | None,
+) -> tuple[PredicateAtom, str, list[TrieMatch]] | None:
+    """Match arbitrary document facts/rules in KB via deterministic keyword/key overlap (zero NLP/RAG)."""
+    if kb is None or (not kb.facts and not kb.rules):
+        return None
+    q_terms = [
+        _det_stem(t) for t in tokens if len(t) >= 2 and t not in _GENERIC_TOPIC_STOPS
+    ]
+    if not q_terms:
+        return None
+
+    q_lower = raw_question.lower()
+    is_polar_modal = any(
+        w in q_lower
+        for w in ("allowed", "permitted", "prohibited", "forbidden", "used", "can ", "are ", "must ", "required")
+    )
+    is_numeric_q = any(
+        w in q_lower
+        for w in ("how many", "maximum", "minimum", "max ", "min ", "marks", "pages", "score", "fee", "limit", "restrict")
+    )
+
+    best_score = 0.0
+    best_fact: Fact | None = None
+    best_rule_pred: str | None = None
+    best_surface = ""
+
+    for f in kb.facts.values():
+        if f.predicate not in _UNIVERSAL_FACT_PREDS or not f.args:
+            continue
+        key_parts: list[str] = []
+        if isinstance(f.args[0], AtomTerm):
+            key_parts.extend(re.findall(r"[a-z0-9]+", f.args[0].value.lower()))
+        if f.predicate == "table_fact" and len(f.args) >= 2 and isinstance(f.args[1], AtomTerm):
+            key_parts.extend(re.findall(r"[a-z0-9]+", f.args[1].value.lower()))
+        key_parts = [p for p in key_parts if len(p) >= 2 and p not in _GENERIC_TOPIC_STOPS]
+
+        span_src = f.source.span_text
+        if not span_src:
+            span_src = " ".join(
+                str(a.value) for a in f.args if isinstance(a, (AtomTerm, StrTerm))
+            )
+        span_parts = [
+            p
+            for p in re.findall(r"[a-z0-9]+", span_src.lower())
+            if len(p) >= 2 and p not in _GENERIC_TOPIC_STOPS
+        ]
+
+        ex_k, fz_k = _token_overlap(q_terms, key_parts)
+        ex_s, _ = _token_overlap(q_terms, span_parts)
+        key_hits = ex_k + fz_k
+        if key_hits == 0:
+            continue
+        matched_q_count = len(
+            {qs for qs in q_terms if qs in {_det_stem(p) for p in key_parts + span_parts}}
+        )
+        total_cov = matched_q_count / max(1, len(q_terms))
+        key_cov = key_hits / max(1, len(key_parts)) if key_parts else 0.0
+        # Require strong query coverage AND key alignment so unanswerable partial overlaps abstain cleanly
+        if total_cov < 0.60 and not (key_cov >= 0.75 and ex_k >= 2):
+            continue
+
+        score = 3.2 * ex_k + 2.0 * fz_k + 1.2 * ex_s + 2.5 * total_cov + 1.5 * key_cov
+        if f.predicate == "document_property" and ex_k >= 1:
+            score += 1.0
+        elif f.predicate in {"prohibited_action", "mandatory_rule"} and is_polar_modal:
+            score += 1.4
+        elif f.predicate in {"numeric_limit", "table_fact"} and is_numeric_q:
+            score += 1.3
+
+        if score > best_score:
+            best_score = score
+            best_fact = f
+            best_rule_pred = None
+            best_surface = " ".join(key_parts or q_terms)
+
+    for r in kb.rules.values():
+        pred_parts = [
+            _det_stem(p)
+            for p in r.head.predicate.lower().split("_")
+            if len(p) >= 2 and p not in _GENERIC_TOPIC_STOPS
+        ]
+        ex_k, fz_k = _token_overlap(q_terms, pred_parts)
+        if ex_k + fz_k == 0 or not pred_parts:
+            continue
+        if (ex_k + fz_k) / len(q_terms) < 0.60:
+            continue
+        score = 3.0 * ex_k + 2.0 * fz_k
+        if score > best_score:
+            best_score = score
+            best_fact = None
+            best_rule_pred = r.head.predicate
+            best_surface = r.head.predicate.replace("_", " ")
+
+    if best_score < 3.8:
+        return None
+
+    if best_fact is not None:
+        if best_fact.predicate == "table_fact" and len(best_fact.args) >= 3:
+            g = PredicateAtom(
+                predicate="table_fact",
+                args=[best_fact.args[0], best_fact.args[1], Var("X")],
+            )
+        else:
+            tail_vars = [Var(f"X{i}" if i > 1 else "X") for i in range(1, max(2, len(best_fact.args)))]
+            g = PredicateAtom(
+                predicate=best_fact.predicate,
+                args=[best_fact.args[0], *tail_vars],
+            )
+        tm = TrieMatch(
+            surface=best_surface,
+            concept_ids=[best_fact.predicate],
+            start_token=0,
+            end_token=len(tokens),
+            score=min(1.0, best_score / 6.0),
+            match_type="exact",
+        )
+        return g, best_fact.predicate, [tm]
+
+    if best_rule_pred is not None:
+        g = _build_goal_for_predicate(best_rule_pred, "applicable", kb)
+        tm = TrieMatch(
+            surface=best_surface,
+            concept_ids=[best_rule_pred],
+            start_token=0,
+            end_token=len(tokens),
+            score=min(1.0, best_score / 6.0),
+            match_type="exact",
+        )
+        return g, best_rule_pred, [tm]
+
+    return None
 
 
 class CompiledQuery(BaseModel):
@@ -604,9 +849,17 @@ def compile_question(
             g_cid = fallback_cids[0]
             g_pred = _concept_predicate(g_cid, ontology)
             goal = _build_goal_for_predicate(g_pred, subject, kb)
-        else:
+
+    if goal is None and "unmapped_qualifier" not in missing_slots and "unmapped_wh_target" not in missing_slots:
+        generic_hit = _match_generic_kb_goal(norm.tokens, question_text, kb)
+        if generic_hit is not None:
+            goal, _g_pred, extra_matches = generic_hit
+            all_matches = [*all_matches, *extra_matches]
+            missing_slots = [s for s in missing_slots if s != "concept"]
+            ambiguous = False
+        elif "concept" not in missing_slots:
             missing_slots.append("concept")
-    else:
+    elif goal is None and "concept" not in missing_slots:
         missing_slots.append("concept")
 
     if not all_matches:

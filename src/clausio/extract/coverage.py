@@ -57,7 +57,12 @@ def score_clause_importance(text: str) -> tuple[float, list[str]]:
 
 def compute_coverage(doc: Document, matched_clause_ids: set[str]) -> CoverageReport:
     """Compute extraction coverage and rank unmatched normative clauses by importance."""
-    evaluable = [c for c in doc.clauses if c.kind in {"clause", "bullet"}]
+    evaluable = [
+        c
+        for c in doc.clauses
+        if c.kind in {"clause", "bullet"}
+        or (c.kind == "paragraph" and len(c.text.strip()) >= 12)
+    ]
     matched_eval = [c for c in evaluable if c.id in matched_clause_ids]
     unmatched: list[UnmatchedClause] = []
     for c in evaluable:

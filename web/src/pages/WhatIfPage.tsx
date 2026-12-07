@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client'
 import { ProofTreeView } from '../components/ProofTreeView'
 import { ThresholdBar } from '../components/ui/DataDisplay'
-import { Skeleton } from '../components/ui/Overlays'
+import { EmptyState, Skeleton } from '../components/ui/Overlays'
 import {
   Badge,
   Button,
@@ -24,25 +24,16 @@ type ScenarioState = Record<string, number | boolean | string>
 
 export function WhatIfPage() {
   const { kb, askableSummary, documents, openSourceViewer, pushToast } = useClausio()
-  const [goalPred, setGoalPred] = useState('exam_eligible')
+  const [goalPred, setGoalPred] = useState('')
   const [targetOutcome, setTargetOutcome] = useState('yes')
-  const [scenario, setScenario] = useState<ScenarioState>({
-    student: true,
-    attendance: 72,
-    medical_leave_approved: true,
-    cgpa: 7.8,
-    active_backlogs: 0,
-    family_income: 450000,
-    disability_pct: 0,
-    lab_safety_certified: true,
-  })
+  const [scenario, setScenario] = useState<ScenarioState>({})
   const [pinnedA, setPinnedA] = useState<{ state: ScenarioState; res: WhatIfResponse } | null>(null)
   const [compareMode, setCompareMode] = useState(false)
   const [result, setResult] = useState<WhatIfResponse | null>(null)
   const [running, setRunning] = useState(false)
 
   // Requirement solver state
-  const [reqTarget, setReqTarget] = useState('attendance')
+  const [reqTarget, setReqTarget] = useState('')
   const [reqMinDom, setReqMinDom] = useState(0)
   const [reqMaxDom, setReqMaxDom] = useState(100)
   const [reqRes, setReqRes] = useState<RequirementResult | null>(null)
@@ -51,10 +42,10 @@ export function WhatIfPage() {
     const preds = Array.from(
       new Set(kb?.rules.map((r) => r.head.predicate) ?? askableSummary?.active_goal_predicates ?? []),
     )
-    return (preds.length > 0 ? preds : ['exam_eligible']).map((p) => ({ value: p, label: p }))
+    return preds.map((p) => ({ value: p, label: p }))
   }, [kb, askableSummary])
 
-  // Auto-generate controls from KB ontology askable concepts (Admin) or /kb/askable (User)
+  // Auto-generate controls strictly from loaded KB / extracted askable concepts (zero hardcoded defaults)
   const askableControls = useMemo(() => {
     return (kb?.concepts ?? askableSummary?.askable_concepts ?? [])
       .filter((c) => c.askable)
@@ -68,6 +59,31 @@ export function WhatIfPage() {
         .map((c) => ({ value: c.predicate || c.id, label: `${c.label} (${c.unit || 'num'})` })),
     [askableControls],
   )
+
+  useEffect(() => {
+    if (goalOptions.length > 0 && (!goalPred || !goalOptions.some((o) => o.value === goalPred))) {
+      setGoalPred(goalOptions[0].value)
+    }
+  }, [goalOptions, goalPred])
+
+  useEffect(() => {
+    if (numericAskable.length > 0 && (!reqTarget || !numericAskable.some((o) => o.value === reqTarget))) {
+      setReqTarget(numericAskable[0].value)
+    }
+  }, [numericAskable, reqTarget])
+
+  useEffect(() => {
+    if (askableControls.length === 0) return
+    setScenario((prev) => {
+      if (Object.keys(prev).length > 0) return prev
+      const init: ScenarioState = {}
+      for (const c of askableControls) {
+        const key = c.predicate || c.id
+        init[key] = c.value_type === 'boolean' ? false : 0
+      }
+      return init
+    })
+  }, [askableControls])
 
   const buildPayloadFacts = (st: ScenarioState) =>
     Object.entries(st)
@@ -106,9 +122,19 @@ export function WhatIfPage() {
   }
 
   useEffect(() => {
-    if ((kb || askableSummary) && documents.length > 0) void runSimulation()
+    if ((kb || askableSummary) && documents.length > 0 && goalPred) void runSimulation()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kb, askableSummary, documents.length])
+  }, [kb, askableSummary, documents.length, goalPred])
+
+  if (documents.length === 0 || goalOptions.length === 0) {
+    return (
+      <EmptyState
+        icon={<FlaskConical className="h-5 w-5" />}
+        title="No active simulation rules loaded"
+        description="Upload a document containing conditional rules or constraints to run What-If scenarios and counterfactual queries."
+      />
+    )
+  }
 
   const runRequirement = async () => {
     try {

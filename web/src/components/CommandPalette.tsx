@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Code2, Play, Search, SunMoon } from 'lucide-react'
+import { ArrowRight, BookOpen, Code2, Play, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useClausio } from '../context/ClausioContext'
 import { Modal } from './ui/Overlays'
@@ -44,7 +44,6 @@ export function CommandPalette({
     askableSummary,
     documents,
     isAdmin,
-    toggleTheme,
     openSourceViewer,
     refreshWorkspace,
   } = useClausio()
@@ -115,15 +114,8 @@ export function CommandPalette({
         id: 'act_account',
         category: 'Action',
         title: 'Account & Security',
-        subtitle: 'Verify email via OTP, update password, or manage theme',
+        subtitle: 'Verify email via OTP, update password, or manage density preferences',
         onSelect: () => onNavigate('account'),
-      },
-      {
-        id: 'act_theme',
-        category: 'Action',
-        title: 'Switch color theme (Dark / Light)',
-        subtitle: 'Toggle design system palette with full contrast parity',
-        onSelect: () => toggleTheme(),
       },
       {
         id: 'act_refresh',
@@ -249,7 +241,6 @@ export function CommandPalette({
     onRunConsistency,
     onOpenRule,
     onPrefillAsk,
-    toggleTheme,
     openSourceViewer,
     refreshWorkspace,
   ])
@@ -314,8 +305,6 @@ export function CommandPalette({
                   <div className="flex min-w-0 items-center gap-2.5">
                     {item.category === 'Rule' ? (
                       <Code2 className="h-4 w-4 shrink-0 text-[var(--accent)]" />
-                    ) : item.category === 'Action' && item.id === 'act_theme' ? (
-                      <SunMoon className="h-4 w-4 shrink-0 text-[var(--warning)]" />
                     ) : item.category === 'Clause' ? (
                       <BookOpen className="h-4 w-4 shrink-0 text-[var(--info)]" />
                     ) : (
