@@ -153,6 +153,40 @@ export interface AnswerCard {
   llm_label: string
 }
 
+export interface RuleWhyNotSibling {
+  rule_id: string
+  clause_id: string
+  doc_id: string
+  priority: number
+  status: 'fired' | 'defeated' | 'failed_premise' | 'other'
+  failing_premise?: string | null
+  defeated_by?: string | null
+  explanation: string
+  dsl_text: string
+}
+
+export interface RuleWhyNotResponse {
+  rule_id: string
+  goal_predicate: string
+  clause_id: string
+  doc_id: string
+  status: 'fired' | 'defeated' | 'failed_premise' | 'other'
+  failing_premise?: string | null
+  defeated_by?: string | null
+  explanation: string
+  dsl_text: string
+  siblings: RuleWhyNotSibling[]
+}
+
+export interface TeachRuleResponse {
+  version: number
+  rules_added: string[]
+  validation: { valid: boolean; errors: { message: string }[]; warnings: { message: string }[] }
+  before_card: AnswerCard
+  after_card: AnswerCard
+  changed: boolean
+}
+
 export interface AskResponse {
   session_id: string
   answer_card: AnswerCard

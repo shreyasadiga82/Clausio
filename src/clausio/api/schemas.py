@@ -162,6 +162,65 @@ class ExplainResponse(BaseModel):
     proofs: list[ProofNode] = Field(default_factory=list)
 
 
+class RuleWhyNotRequest(BaseModel):
+    """Request for POST /explain/rule inspecting why a specific rule fired, failed, or was defeated."""
+
+    rule_id: str
+    goal_predicate: str | None = None
+    subject: str = "me"
+    expected_outcome: str | None = None
+    session_id: str = "default"
+    scenario_facts: list[ScenarioFactInput] = Field(default_factory=list)
+
+
+class RuleWhyNotSibling(BaseModel):
+    """Sibling rule evaluation status for the same goal predicate."""
+
+    rule_id: str
+    clause_id: str
+    doc_id: str
+    priority: int
+    status: Literal["fired", "defeated", "failed_premise", "other"]
+    failing_premise: str | None = None
+    defeated_by: str | None = None
+    explanation: str = ""
+    dsl_text: str = ""
+
+
+class RuleWhyNotResponse(BaseModel):
+    """Detailed explanation for why a rule fired, failed a premise, or was defeated."""
+
+    rule_id: str
+    goal_predicate: str
+    clause_id: str
+    doc_id: str
+    status: Literal["fired", "defeated", "failed_premise", "other"]
+    failing_premise: str | None = None
+    defeated_by: str | None = None
+    explanation: str
+    dsl_text: str
+    siblings: list[RuleWhyNotSibling] = Field(default_factory=list)
+
+
+class TeachRuleRequest(BaseModel):
+    """Request for POST /rules/teach to author a Rule DSL rule and compare before/after answer."""
+
+    dsl_text: str
+    question: str
+    session_id: str = "default"
+
+
+class TeachRuleResponse(BaseModel):
+    """Result of authoring a rule and re-evaluating the active question."""
+
+    version: int
+    rules_added: list[str] = Field(default_factory=list)
+    validation: ValidationReport
+    before_card: AnswerCard
+    after_card: AnswerCard
+    changed: bool = False
+
+
 class RequirementRequest(BaseModel):
     """Request for POST /requirement numeric solver."""
 

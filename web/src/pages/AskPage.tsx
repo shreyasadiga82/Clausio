@@ -37,7 +37,7 @@ import {
   Textarea,
 } from '../components/ui/Primitives'
 import { useClausio } from '../context/ClausioContext'
-import type { AnswerCard, AskResponse, Fact } from '../types/clausio'
+import type { AnswerCard, AskResponse, Fact, TeachRuleResponse } from '../types/clausio'
 
 type AskModeChip = 'auto' | 'lookup' | 'what_if' | 'why' | 'why_not' | 'requirement'
 
@@ -100,6 +100,12 @@ export function AskPage({
   const [newFactVal, setNewFactVal] = useState('')
   const [expandedExceptions, setExpandedExceptions] = useState<Record<string, boolean>>({})
   const [clarValues, setClarValues] = useState<Record<string, string>>({})
+  const [teachOpen, setTeachOpen] = useState(false)
+  const [teachDsl, setTeachDsl] = useState('')
+  const [teachQuestion, setTeachQuestion] = useState('')
+  const [teachLoading, setTeachLoading] = useState(false)
+  const [teachDiff, setTeachDiff] = useState<TeachRuleResponse | null>(null)
+  const [teachError, setTeachError] = useState<string | null>(null)
   const lastPrefillRef = useRef<string>('')
   const reduced = useReducedMotion()
 
@@ -489,6 +495,24 @@ export function AskPage({
                       size="sm"
                       variant="ghost"
                       onClick={() => {
+                        setTeachQuestion(turn.question)
+                        const topPred =
+                          (c.understood_summary?.compiled_query as string | undefined)
+                            ?.match(/\?-\s*([a-z0-9_]+)\(/i)?.[1] || 'custom_eligible'
+                        setTeachDsl(
+                          `rule R_CUSTOM_${Date.now().toString().slice(-4)} priority=9 source="manual":\n  IF attendance(S, A) AND A >= 70\n  THEN ${topPred}(S, yes)`,
+                        )
+                        setTeachDiff(null)
+                        setTeachError(null)
+                        setTeachOpen(true)
+                      }}
+                    >
+                      <Sparkles className="h-3.5 w-3.5" /> Teach Clausio
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
                         void navigator.clipboard.writeText(c.one_line_answer)
                         pushToast({ title: 'Answer copied to clipboard', variant: 'success' })
                       }}
@@ -561,6 +585,88 @@ export function AskPage({
               </motion.div>
             )
           })}
+
+          {teachOpen && (
+            <div className="surface-card p-4 space-y-3 border-[var(--accent)]/40">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-[14px] font-semibold text-[var(--text-1)]">
+                    Teach Clausio · Author Rule &amp; Re-Ask Diff
+                  </h3>
+                  <p className="text-[12px] text-[var(--text-3)]">
+                    Write a deterministic Rule DSL statement, apply it to the KB, and compare before vs after.
+                  </p>
+                </div>
+                <Button size="sm" variant="ghost" onClick={() => setTeachOpen(false)}>
+                  <X className="h-3.5 w-3.5" /> Close
+                </Button>
+              </div>
+              <Input
+                aria-label="Question to re-evaluate"
+                value={teachQuestion}
+                onChange={(e) => setTeachQuestion(e.target.value)}
+                placeholder="Question to re-evaluate..."
+              />
+              <Textarea
+                aria-label="Teach rule DSL"
+                rows={4}
+                className="font-mono text-[12px]"
+                value={teachDsl}
+                onChange={(e) => setTeachDsl(e.target.value)}
+              />
+              {teachError && <div className="text-[12px] text-[var(--danger)]">{teachError}</div>}
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={teachLoading}
+                  onClick={async () => {
+                    setTeachLoading(true)
+                    setTeachError(null)
+                    try {
+                      const res = await api.teachRule({
+                        dsl_text: teachDsl,
+                        question: teachQuestion || activeTurn?.question || input,
+                        session_id: sessionId,
+                      })
+                      setTeachDiff(res)
+                      void refreshWorkspace(true)
+                    } catch (e) {
+                      setTeachError(e instanceof Error ? e.message : 'Unable to teach rule')
+                    } finally {
+                      setTeachLoading(false)
+                    }
+                  }}
+                >
+                  Apply Rule &amp; Re-Ask
+                </Button>
+              </div>
+              {teachDiff && (
+                <div className="grid gap-3 md:grid-cols-2 rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-3 text-[12px]">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Badge tone="neutral">Before</Badge>
+                      <Badge tone={verdictMeta(teachDiff.before_card.verdict).tone}>
+                        {verdictMeta(teachDiff.before_card.verdict).label}
+                      </Badge>
+                    </div>
+                    <p className="text-[var(--text-2)]">{teachDiff.before_card.one_line_answer}</p>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Badge tone={teachDiff.changed ? 'success' : 'accent'}>
+                        After {teachDiff.changed ? '· Changed' : '· Unchanged'}
+                      </Badge>
+                      <Badge tone={verdictMeta(teachDiff.after_card.verdict).tone}>
+                        {verdictMeta(teachDiff.after_card.verdict).label}
+                      </Badge>
+                    </div>
+                    <p className="font-medium text-[var(--text-1)]">{teachDiff.after_card.one_line_answer}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {loading && (
             <div className="surface-card space-y-3 p-5">
@@ -739,7 +845,7 @@ export function AskPage({
               </TabsContent>
 
               <TabsContent value="proof" className="mt-4 max-h-[60vh] overflow-y-auto">
-                <ProofTreeView proofs={activeCard?.proof_trees || []} />
+                <ProofTreeView proofs={activeCard?.proof_trees || []} sessionId={sessionId} />
               </TabsContent>
 
               <TabsContent value="facts" className="mt-4 space-y-2 text-[12px]">

@@ -77,7 +77,7 @@ _ALLOWED_GENERIC_QUALIFIERS = frozenset(
 )
 _SEGMENT_SPLIT_RE = re.compile(r"(?:,(?!\d)|[;—]|\band\b|\bbut\b)", re.IGNORECASE)
 _SCENARIO_CUE_RE = re.compile(
-    r"\b(?:with|without|if|assuming|suppose|given|when|during|after|before|my|who|has|have|had|having|won|earns?|holding|presenting|missing|absent|fails?|appeals?|request(?:s|ing)?|withdraws?|i\s+have|i\s+scored|i\s+got|i\s+am|student\s+with|student\s+has|scored|score\s+of|correspond(?:s)?\s+to|obtains|pays|commits|returns|maintains|files|exceeds|exceeding)\b",
+    r"\b(?:with|without|if|assuming|suppose|given|when|during|after|before|my|who|has|have|had|having|were|also|instead|won|earns?|holding|presenting|missing|absent|fails?|appeals?|request(?:s|ing)?|withdraws?|i\s+have|i\s+scored|i\s+got|i\s+am|student\s+with|student\s+has|scored|score\s+of|correspond(?:s)?\s+to|obtains|pays|commits|returns|maintains|files|exceeds|exceeding)\b",
     re.IGNORECASE,
 )
 _GENERIC_TOPIC_STOPS = frozenset(

@@ -16,6 +16,8 @@ import type {
   QAHistoryItem,
   RequirementResult,
   Rule,
+  RuleWhyNotResponse,
+  TeachRuleResponse,
   UserRole,
   WhatIfResponse,
 } from '../types/clausio'
@@ -180,4 +182,20 @@ export const api = {
   updateSettings: (settings: AppSettings) =>
     requestJson<AppSettings>('/settings', { method: 'PUT', body: JSON.stringify(settings) }),
   formatCitationLabel: (c: Provenance) => `${c.doc_id || 'doc'} · Cl. ${c.clause_id} (p.${c.page})`,
+  explainRule: (payload: {
+    rule_id: string
+    goal_predicate?: string
+    subject?: string
+    expected_outcome?: string
+    session_id?: string
+  }) =>
+    requestJson<RuleWhyNotResponse>('/explain/rule', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  teachRule: (payload: { dsl_text: string; question: string; session_id?: string }) =>
+    requestJson<TeachRuleResponse>('/rules/teach', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 }

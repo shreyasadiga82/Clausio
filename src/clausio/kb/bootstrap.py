@@ -99,7 +99,9 @@ def induce_ontology_from_document(
                 body_preds.add(pred)
                 if len(lit.atom.args) == 2 and isinstance(lit.atom.args[1], VarTerm):
                     var_preds[lit.atom.args[1].name] = pred
-                elif pred not in unit_hints:
+                elif len(lit.atom.args) == 2 and isinstance(lit.atom.args[1], NumTerm):
+                    unit_hints.setdefault(pred, ("numeric", lit.atom.args[1].unit))
+                elif len(lit.atom.args) == 1 and pred not in unit_hints:
                     unit_hints[pred] = ("boolean", None)
             elif hasattr(lit, "left") and hasattr(lit, "right"):
                 left_name = getattr(lit.left, "name", "")
@@ -133,8 +135,9 @@ def induce_ontology_from_document(
             )
             if pred in unit_hints and existing_c.unit is None:
                 vt_u, u_u = unit_hints[pred]
-                existing_c.unit = u_u
-                existing_c.value_type = vt_u  # type: ignore[assignment]
+                if u_u is not None or (existing_c.value_type == "boolean" and vt_u != "boolean"):
+                    existing_c.unit = u_u
+                    existing_c.value_type = vt_u  # type: ignore[assignment]
             continue
         if pred in known:
             store.concepts[pred] = known[pred]

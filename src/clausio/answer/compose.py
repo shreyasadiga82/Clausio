@@ -31,6 +31,7 @@ from clausio.kb.schema import (
     Var,
 )
 from clausio.question.slots import CompiledQuery
+from clausio.question.trie import TrieMatch
 
 
 class AnswerCard(BaseModel):
@@ -136,6 +137,142 @@ def _has_polar_tail(question_text: str) -> bool:
         ):
             return True
     return False
+
+
+_CROSS_DOC_Q_RE = re.compile(
+    r"\b(?:which|across|compare|between)\b.*\b(?:policy|policies|documents?|docs?)\b|\bacross\s+(?:all\s+)?(?:documents?|policies)\b",
+    re.IGNORECASE,
+)
+_CROSS_DOC_SYNS: dict[str, tuple[str, ...]] = {
+    "penalty": ("penalty", "fine", "offence", "surcharge"),
+    "penalties": ("penalty", "fine", "offence", "surcharge"),
+    "fine": ("fine", "penalty", "offence"),
+    "fines": ("fine", "penalty", "offence"),
+    "fee": ("fee", "tuition", "charge", "charges", "processing"),
+    "fees": ("fee", "tuition", "charge", "charges", "processing"),
+    "charge": ("charge", "charges", "fee", "penalty"),
+    "charges": ("charge", "charges", "fee", "penalty"),
+    "deadline": ("deadline", "days", "within", "duration"),
+    "duration": ("duration", "days", "months", "hours"),
+}
+
+
+def _cross_document_compare(
+    compiled: CompiledQuery,
+    engine: Engine,
+    q_lower: str,
+) -> AnswerCard | None:
+    """Compare or aggregate numeric rules/facts across >=2 distinct documents."""
+    if not _CROSS_DOC_Q_RE.search(q_lower):
+        return None
+    stop_w = {
+        "which",
+        "policy",
+        "policies",
+        "document",
+        "documents",
+        "docs",
+        "doc",
+        "across",
+        "compare",
+        "between",
+        "higher",
+        "highest",
+        "lower",
+        "lowest",
+        "greater",
+        "smaller",
+        "more",
+        "less",
+        "stricter",
+        "does",
+        "have",
+        "what",
+        "than",
+        "with",
+    }
+    raw_toks = [w for w in re.findall(r"[a-z]{3,}", q_lower) if w not in stop_w]
+    topic_toks: set[str] = set()
+    for w in raw_toks:
+        topic_toks.add(w)
+        topic_toks.update(_CROSS_DOC_SYNS.get(w, ()))
+    if not topic_toks:
+        return None
+
+    want_min = any(w in q_lower for w in ("lower", "lowest", "smaller", "cheaper", "less", "minimum"))
+    by_doc: dict[str, list[tuple[float, str, str, Provenance]]] = {}
+
+    for f in engine.kb.facts.values():
+        if not f.source.doc_id or not f.source.clause_id:
+            continue
+        blob = f"{f.predicate} {f.source.span_text}".lower()
+        if not any(t in blob for t in topic_toks):
+            continue
+        for a in f.args:
+            if isinstance(a, NumTerm):
+                u_str = f" {a.unit}" if a.unit else ""
+                by_doc.setdefault(f.source.doc_id, []).append(
+                    (a.value, f"{a.value:g}{u_str}", f"{f.predicate} (Cl. {f.source.clause_id})", f.source)
+                )
+
+    for r in engine.kb.rules.values():
+        if not r.source.doc_id or not r.source.clause_id:
+            continue
+        blob = f"{r.head.predicate} {r.source.span_text}".lower()
+        if not any(t in blob for t in topic_toks):
+            continue
+        for a in r.head.args:
+            if isinstance(a, NumTerm):
+                u_str = f" {a.unit}" if a.unit else ""
+                by_doc.setdefault(r.source.doc_id, []).append(
+                    (a.value, f"{a.value:g}{u_str}", f"{r.head.predicate} (Cl. {r.source.clause_id})", r.source)
+                )
+
+    if len(by_doc) < 2:
+        return None
+
+    doc_winners: list[tuple[float, str, str, str, Provenance]] = []
+    for doc_id, entries in sorted(by_doc.items()):
+        chosen = min(entries, key=lambda x: x[0]) if want_min else max(entries, key=lambda x: x[0])
+        doc_winners.append((chosen[0], doc_id, chosen[1], chosen[2], chosen[3]))
+
+    doc_winners.sort(key=lambda x: x[0], reverse=not want_min)
+    top_val, top_doc, top_rendered, _top_desc, top_src = doc_winners[0]
+    breakdown_parts = [f"{d}: {val_s} ({desc})" for _v, d, val_s, desc, _s in doc_winners]
+    summary = f"{top_doc} ({top_rendered}) — across {len(doc_winners)} documents: {'; '.join(breakdown_parts)}"
+    all_cits = _dedup_citations([s for _v, _d, _vr, _desc, s in doc_winners])
+    pnode = ProofNode(
+        goal=f"cross_doc_compare({sorted(topic_toks)[:3]}) = {top_doc} ({top_val:g})",
+        status="builtin",
+        source=top_src,
+    )
+    conf = compute_confidence(
+        compiled.matched_concepts
+        or [
+            TrieMatch(
+                surface=" ".join(sorted(topic_toks)[:2]),
+                concept_ids=["cross_doc_compare"],
+                start_token=0,
+                end_token=1,
+                score=0.95,
+                match_type="exact",
+            )
+        ],
+        [pnode],
+        engine.kb,
+    )
+    return AnswerCard(
+        verdict="value",
+        one_line_answer=render_one_line_answer("comparison", "value", summary),
+        step_by_step_reasoning=[
+            f"Document '{d}' peak match: {val_s} via {desc}"
+            for _v, d, val_s, desc, _s in doc_winners
+        ],
+        citations=all_cits,
+        confidence=conf,
+        understood_summary={**compiled.understood_summary, "cross_doc_docs": [d for _, d, _, _, _ in doc_winners]},
+        proof_trees=[pnode],
+    )
 
 
 def _inspect_kb_policy(
@@ -977,7 +1114,11 @@ def compose_answer(
     allow_abstention: bool = True,
 ) -> AnswerCard:
     """Execute reasoning for a CompiledQuery and compose a deterministic AnswerCard."""
-    # 1. Fail safe when no concept or goal mapped
+    # 1. Fail safe when no concept or goal mapped (check cross-document queries first!)
+    cross_doc_card = _cross_document_compare(compiled, engine, compiled.normalized_question)
+    if cross_doc_card is not None:
+        return cross_doc_card
+
     if (compiled.goal is None or not compiled.matched_concepts) and allow_abstention:
         conf = compute_confidence([], [], engine.kb, abstained=True)
         return AnswerCard(

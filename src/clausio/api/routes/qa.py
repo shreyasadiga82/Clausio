@@ -15,6 +15,9 @@ from clausio.api.schemas import (
     ExplainRequest,
     ExplainResponse,
     RequirementRequest,
+    RuleWhyNotRequest,
+    RuleWhyNotResponse,
+    RuleWhyNotSibling,
     WhatIfRequest,
     WhatIfResponse,
 )
@@ -22,7 +25,7 @@ from clausio.api.state import AppState, scenario_inputs_to_facts
 from clausio.api.storage import UserRecord
 from clausio.infer import ConsistencyReport, RequirementResult
 from clausio.infer.terms import format_rt_term, to_rt_term
-from clausio.kb import Atom, PredicateAtom, Var
+from clausio.kb import Atom, Fact, PredicateAtom, Var, format_rule
 from clausio.question import CompiledQuery, TrieMatch, parse_console_query
 
 router = APIRouter(tags=["qa"])
@@ -267,6 +270,122 @@ def explain_goal(
         return ExplainResponse(mode="abduce", abduction=sols)
     wn = eng.why_not(goal, facts=facts)
     return ExplainResponse(mode="why_not", why_not=wn)
+
+
+@router.post("/explain/rule", response_model=RuleWhyNotResponse)
+def explain_specific_rule(
+    payload: RuleWhyNotRequest,
+    request: Request,
+    user: Annotated[UserRecord, Depends(require_user)],
+) -> RuleWhyNotResponse:
+    """Explain why a specific KB rule fired, failed a premise, or was defeated by an exception."""
+    state = _state(request)
+    rule = state.kb.rules.get(payload.rule_id)
+    if rule is None:
+        raise HTTPException(status_code=404, detail=f"Rule '{payload.rule_id}' not found")
+
+    eng = state.engine()
+    scoped_sid = f"{user.id}:{payload.session_id}"
+    session_facts = state.sessions[scoped_sid].current_facts() if scoped_sid in state.sessions else []
+    extra_facts = scenario_inputs_to_facts(payload.scenario_facts)
+    merged = [*session_facts, *extra_facts]
+    goal_pred = payload.goal_predicate or rule.head.predicate
+    if not any(
+        f.predicate in {"student", "ug_student", "pg_student", "final_year_student"} for f in merged
+    ) and any(
+        (lit_atom := getattr(lit, "atom", None)) is not None and lit_atom.predicate == "student"
+        for r in state.kb.query_rules(head_predicate=goal_pred)
+        for lit in r.body
+    ):
+        merged.append(
+                Fact(
+                    id="assump_explain_stu",
+                    predicate="student",
+                    args=[Atom(payload.subject)],
+                    origin="user",
+                )
+            )
+    if payload.expected_outcome and payload.expected_outcome != "any":
+        goal = PredicateAtom(
+            predicate=goal_pred,
+            args=[Atom(payload.subject), Atom(payload.expected_outcome)],
+        )
+    else:
+        tail_args: list[Any] = [Var(f"X{i}" if i > 0 else "X") for i in range(max(0, len(rule.head.args) - 1))]
+        goal = PredicateAtom(predicate=goal_pred, args=[Atom(payload.subject), *tail_args] if rule.head.args else [])
+
+    ask_res = eng.ask(goal, facts=merged)
+    wn_res = eng.why_not(goal, facts=merged)
+
+    def _collect_fired_ids(nodes: list[Any]) -> set[str]:
+        ids: set[str] = set()
+        for n in nodes:
+            if n.rule_id and n.status == "proved":
+                ids.add(n.rule_id)
+            ids.update(_collect_fired_ids(n.children))
+        return ids
+
+    fired_ids = _collect_fired_ids(ask_res.proofs)
+    defeat_map = {d.defeated_rule_id: d for d in ask_res.defeated}
+    wn_map = {r.rule_id: r for r in wn_res.reasons}
+
+    def _status_for(rid: str) -> tuple[Any, str | None, str | None, str]:
+        if rid in defeat_map:
+            dr = defeat_map[rid]
+            return "defeated", None, dr.defeated_by_rule_id, dr.reason
+        if rid in fired_ids:
+            return "fired", None, None, f"Rule {rid} fired and contributed to the proved derivation."
+        if rid in wn_map:
+            wr = wn_map[rid]
+            return (
+                wr.status if wr.status in {"defeated", "failed_premise"} else "other",
+                wr.failing_premise,
+                wr.defeated_by,
+                wr.explanation,
+            )
+        r_obj = state.kb.rules[rid]
+        if r_obj.head.predicate != goal_pred:
+            return "other", None, None, f"Concludes '{r_obj.head.predicate}', not '{goal_pred}'."
+        return (
+            "failed_premise",
+            None,
+            None,
+            f"Rule {rid} did not unify with goal outcome '{goal}' or lacked matching facts.",
+        )
+
+    st_main, fp_main, db_main, exp_main = _status_for(rule.id)
+    siblings: list[RuleWhyNotSibling] = []
+    for sr in sorted(
+        state.kb.query_rules(head_predicate=goal_pred),
+        key=lambda x: (-x.priority, x.source.clause_id, x.id),
+    ):
+        st_s, fp_s, db_s, exp_s = _status_for(sr.id)
+        siblings.append(
+            RuleWhyNotSibling(
+                rule_id=sr.id,
+                clause_id=sr.source.clause_id or "N/A",
+                doc_id=sr.source.doc_id or "doc",
+                priority=sr.priority,
+                status=st_s,
+                failing_premise=fp_s,
+                defeated_by=db_s,
+                explanation=exp_s,
+                dsl_text=format_rule(sr),
+            )
+        )
+
+    return RuleWhyNotResponse(
+        rule_id=rule.id,
+        goal_predicate=goal_pred,
+        clause_id=rule.source.clause_id or "N/A",
+        doc_id=rule.source.doc_id or "doc",
+        status=st_main,
+        failing_premise=fp_main,
+        defeated_by=db_main,
+        explanation=exp_main,
+        dsl_text=format_rule(rule),
+        siblings=siblings,
+    )
 
 
 @router.post("/requirement", response_model=RequirementResult)

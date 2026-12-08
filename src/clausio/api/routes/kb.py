@@ -6,6 +6,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from clausio.answer import AnswerCard, compose_answer
 from clausio.api.deps import require_admin, require_user
 from clausio.api.schemas import (
     KBViewResponse,
@@ -16,6 +17,8 @@ from clausio.api.schemas import (
     RulesUpdateResponse,
     RuleTestRequest,
     RuleTestResponse,
+    TeachRuleRequest,
+    TeachRuleResponse,
 )
 from clausio.api.state import AppState
 from clausio.api.storage import UserRecord
@@ -31,7 +34,7 @@ from clausio.kb import (
     parse_rules,
     validate_kb,
 )
-from clausio.question import parse_console_query
+from clausio.question import ConceptTrie, compile_question, parse_console_query
 
 router = APIRouter(tags=["kb"])
 
@@ -212,6 +215,132 @@ def test_rule_snippet(
         answer=res.answer,
         solutions=formatted_sols,
         proofs=res.proofs,
+    )
+
+
+@router.post("/rules/teach", response_model=TeachRuleResponse)
+def teach_rule_and_reask(
+    payload: TeachRuleRequest,
+    request: Request,
+    admin: Annotated[UserRecord, Depends(require_admin)],
+) -> TeachRuleResponse:
+    """Author a new Rule DSL rule, validate it, apply to KB, and return before/after AnswerCard diff."""
+    state = _state(request)
+    q_str = payload.question.strip()
+    if not q_str:
+        raise HTTPException(status_code=422, detail="Active question cannot be empty.")
+
+    scoped_sid = f"{admin.id}:{payload.session_id}"
+    session_facts = state.sessions[scoped_sid].current_facts() if scoped_sid in state.sessions else []
+
+    def _eval_question() -> AnswerCard:
+        eng = state.engine()
+        if q_str.startswith(("?-", "WHY ", "WHY_NOT ", "WHAT_IF ", "ABDUCE ", "REQUIRE(")):
+            pq = parse_console_query(q_str)
+            merged_f = [*pq.facts, *session_facts]
+            from clausio.question import CompiledQuery, TrieMatch
+
+            cq = CompiledQuery(
+                raw_question=q_str,
+                normalized_question=q_str.lower(),
+                intent=pq.mode if pq.mode != "ask" else "lookup",
+                mode=pq.mode,
+                goal=pq.goal,
+                target_predicate=pq.target_predicate,
+                provided_facts=merged_f,
+                matched_concepts=[
+                    TrieMatch(
+                        surface=pq.goal.predicate,
+                        concept_ids=[pq.goal.predicate],
+                        start_token=0,
+                        end_token=1,
+                    )
+                ],
+                query_text=q_str,
+            )
+        else:
+            trie = ConceptTrie.from_ontology_and_kb(ontology=state.ontology, kb=state.kb)
+            cq = compile_question(
+                q_str,
+                ontology=state.ontology,
+                intent_specs=state.intent_specs,
+                kb=state.kb,
+                trie=trie,
+                use_fuzzy=state.settings.use_fuzzy,
+            )
+            if session_facts:
+                by_pred = {f.predicate: f for f in cq.provided_facts}
+                for sf in session_facts:
+                    by_pred.setdefault(sf.predicate, sf)
+                cq.provided_facts = list(by_pred.values())
+        return compose_answer(cq, eng, abstention_threshold=state.settings.abstention_threshold)
+
+    before_card = _eval_question()
+
+    try:
+        parsed_rules = parse_rules(payload.dsl_text)
+    except DSLParseError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not parsed_rules:
+        raise HTTPException(status_code=422, detail="No valid Rule DSL statements found.")
+
+    candidate_kb = KBStore()
+    candidate_kb.facts = dict(state.kb.facts)
+    candidate_kb.rules = dict(state.kb.rules)
+    for r in parsed_rules:
+        candidate_kb.rules[r.id] = r
+    validation = validate_kb(candidate_kb)
+    if not validation.valid:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "Rule validation failed",
+                "errors": [e.model_dump() for e in validation.errors],
+            },
+        )
+
+    added_ids: list[str] = []
+    for r in parsed_rules:
+        if r.id in state.kb.rules:
+            state.kb.update_rule(r, actor="teach_clausio")
+        else:
+            state.kb.add_rule(r, actor="teach_clausio")
+        added_ids.append(r.id)
+        if r.head.predicate and r.head.predicate not in state.ontology.concepts:
+            from clausio.kb.schema import Concept
+
+            state.ontology.concepts[r.head.predicate] = Concept(
+                id=r.head.predicate,
+                label=r.head.predicate.replace("_", " ").title(),
+                synonyms=[r.head.predicate.replace("_", " ").lower()],
+                predicate=r.head.predicate,
+                askable=False,
+            )
+
+    if scoped_sid in state.sessions:
+        state.sessions[scoped_sid].trie = ConceptTrie.from_ontology_and_kb(
+            ontology=state.ontology, kb=state.kb
+        )
+    state.persist_kb_and_sync(
+        "rule",
+        f"Taught rule(s) {', '.join(added_ids)} (KB v{state.kb.version})",
+        route="/rules/teach",
+        actor_id=admin.id,
+        actor_role="admin",
+    )
+
+    after_card = _eval_question()
+    changed = (
+        before_card.verdict != after_card.verdict
+        or before_card.one_line_answer != after_card.one_line_answer
+    )
+    return TeachRuleResponse(
+        version=state.kb.version,
+        rules_added=added_ids,
+        validation=validation,
+        before_card=before_card,
+        after_card=after_card,
+        changed=changed,
     )
 
 

@@ -15,7 +15,7 @@
   ],
   "abstention_rate_on_unanswerable": 1.0,
   "wrong_confident_rate": 0.0079,
-  "mean_latency_ms": 90.76,
+  "mean_latency_ms": 93.39,
   "categories": [
     {
       "category": "aggregation",
@@ -26,7 +26,7 @@
       "clause_prec": 0.963,
       "clause_rec": 0.8148,
       "clause_f1": 0.8598,
-      "mean_latency_ms": 85.92,
+      "mean_latency_ms": 83.73,
       "mean_proof_depth": 1.0,
       "mean_infer_steps": 3.67
     },
@@ -39,7 +39,7 @@
       "clause_prec": 0.6759,
       "clause_rec": 0.7778,
       "clause_f1": 0.6915,
-      "mean_latency_ms": 79.88,
+      "mean_latency_ms": 80.27,
       "mean_proof_depth": 1.0,
       "mean_infer_steps": 3.67
     },
@@ -52,7 +52,7 @@
       "clause_prec": 0.9167,
       "clause_rec": 0.9583,
       "clause_f1": 0.9167,
-      "mean_latency_ms": 70.2,
+      "mean_latency_ms": 72.51,
       "mean_proof_depth": 1.0,
       "mean_infer_steps": 1.5
     },
@@ -65,7 +65,7 @@
       "clause_prec": 1.0,
       "clause_rec": 0.5139,
       "clause_f1": 0.6611,
-      "mean_latency_ms": 84.32,
+      "mean_latency_ms": 98.35,
       "mean_proof_depth": 1.75,
       "mean_infer_steps": 5.17
     },
@@ -78,7 +78,7 @@
       "clause_prec": 0.9444,
       "clause_rec": 0.9583,
       "clause_f1": 0.9306,
-      "mean_latency_ms": 79.19,
+      "mean_latency_ms": 81.83,
       "mean_proof_depth": 1.25,
       "mean_infer_steps": 4.33
     },
@@ -91,7 +91,7 @@
       "clause_prec": 0.8194,
       "clause_rec": 0.7917,
       "clause_f1": 0.7194,
-      "mean_latency_ms": 73.53,
+      "mean_latency_ms": 78.63,
       "mean_proof_depth": 1.0,
       "mean_infer_steps": 3.67
     },
@@ -104,7 +104,7 @@
       "clause_prec": 1.0,
       "clause_rec": 0.9444,
       "clause_f1": 0.963,
-      "mean_latency_ms": 80.35,
+      "mean_latency_ms": 92.24,
       "mean_proof_depth": 1.44,
       "mean_infer_steps": 4.33
     },
@@ -117,7 +117,7 @@
       "clause_prec": 1.0,
       "clause_rec": 1.0,
       "clause_f1": 1.0,
-      "mean_latency_ms": 241.17,
+      "mean_latency_ms": 226.77,
       "mean_proof_depth": 0.0,
       "mean_infer_steps": 3.67
     },
@@ -130,9 +130,9 @@
       "clause_prec": 0.9583,
       "clause_rec": 0.7431,
       "clause_f1": 0.8083,
-      "mean_latency_ms": 76.54,
+      "mean_latency_ms": 86.41,
       "mean_proof_depth": 1.83,
-      "mean_infer_steps": 7.25
+      "mean_infer_steps": 7.17
     },
     {
       "category": "why",
@@ -143,7 +143,7 @@
       "clause_prec": 0.9444,
       "clause_rec": 0.7037,
       "clause_f1": 0.7593,
-      "mean_latency_ms": 100.52,
+      "mean_latency_ms": 98.3,
       "mean_proof_depth": 1.56,
       "mean_infer_steps": 6.89
     },
@@ -156,7 +156,7 @@
       "clause_prec": 1.0,
       "clause_rec": 0.7593,
       "clause_f1": 0.8333,
-      "mean_latency_ms": 71.77,
+      "mean_latency_ms": 77.12,
       "mean_proof_depth": 1.0,
       "mean_infer_steps": 3.89
     },
@@ -169,7 +169,7 @@
       "clause_prec": 1.0,
       "clause_rec": 0.875,
       "clause_f1": 0.9167,
-      "mean_latency_ms": 74.52,
+      "mean_latency_ms": 69.08,
       "mean_proof_depth": 1.75,
       "mean_infer_steps": 5.67
     }
@@ -190,7 +190,7 @@
       "clause_prec": 1.0,
       "clause_rec": 0.5,
       "clause_f1": 0.6666666666666666,
-      "latency_ms": 79.11749999038875,
+      "latency_ms": 145.04859992302954,
       "proof_depth": 1,
       "infer_steps": 5,
       "reason": "missing_expected_facts (['100|refund|5'])",
@@ -215,7 +215,7 @@
       "clause_prec": 1.0,
       "clause_rec": 1.0,
       "clause_f1": 1.0,
-      "latency_ms": 83.48100003786385,
+      "latency_ms": 96.42889979295433,
       "proof_depth": 2,
       "infer_steps": 4,
       "reason": "spurious_conflict (got conflict, expected text)",
@@ -240,7 +240,7 @@
       "clause_prec": 1.0,
       "clause_rec": 1.0,
       "clause_f1": 1.0,
-      "latency_ms": 74.81399993412197,
+      "latency_ms": 81.76540001295507,
       "proof_depth": 1,
       "infer_steps": 6,
       "reason": "missing_expected_facts (['650000'])",
@@ -265,7 +265,7 @@
       "clause_prec": 1.0,
       "clause_rec": 0.5,
       "clause_f1": 0.6666666666666666,
-      "latency_ms": 85.97179991193116,
+      "latency_ms": 82.41140004247427,
       "proof_depth": 1,
       "infer_steps": 5,
       "reason": "numeric_mismatch (got [7.0, 600000.0], expected [6.75])",
@@ -290,7 +290,7 @@
       "clause_prec": 1.0,
       "clause_rec": 0.5,
       "clause_f1": 0.6666666666666666,
-      "latency_ms": 66.62709987722337,
+      "latency_ms": 76.15939993411303,
       "proof_depth": 1,
       "infer_steps": 1,
       "reason": "numeric_mismatch (got [2500.0], expected [2500.0, 14.0])",
@@ -315,7 +315,7 @@
       "clause_prec": 1.0,
       "clause_rec": 0.5,
       "clause_f1": 0.6666666666666666,
-      "latency_ms": 71.7492001131177,
+      "latency_ms": 67.57469987496734,
       "proof_depth": 1,
       "infer_steps": 11,
       "reason": "missing_expected_facts (['major', '2500'])",
@@ -340,7 +340,7 @@
       "clause_prec": 0.75,
       "clause_rec": 1.0,
       "clause_f1": 0.8571428571428571,
-      "latency_ms": 67.11849989369512,
+      "latency_ms": 62.31139996089041,
       "proof_depth": 1,
       "infer_steps": 1,
       "reason": "missing_expected_facts (['18:30'])",
@@ -373,7 +373,7 @@
       "failed_abstentions": 0,
       "wrong_confident_count": 1,
       "wrong_confident_rate": 0.0079,
-      "mean_latency_ms": 90.76,
+      "mean_latency_ms": 93.39,
       "categories": [
         {
           "category": "aggregation",
@@ -384,7 +384,7 @@
           "clause_prec": 0.963,
           "clause_rec": 0.8148,
           "clause_f1": 0.8598,
-          "mean_latency_ms": 85.92,
+          "mean_latency_ms": 83.73,
           "mean_proof_depth": 1.0,
           "mean_infer_steps": 3.67
         },
@@ -397,7 +397,7 @@
           "clause_prec": 0.6759,
           "clause_rec": 0.7778,
           "clause_f1": 0.6915,
-          "mean_latency_ms": 79.88,
+          "mean_latency_ms": 80.27,
           "mean_proof_depth": 1.0,
           "mean_infer_steps": 3.67
         },
@@ -410,7 +410,7 @@
           "clause_prec": 0.9167,
           "clause_rec": 0.9583,
           "clause_f1": 0.9167,
-          "mean_latency_ms": 70.2,
+          "mean_latency_ms": 72.51,
           "mean_proof_depth": 1.0,
           "mean_infer_steps": 1.5
         },
@@ -423,7 +423,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.5139,
           "clause_f1": 0.6611,
-          "mean_latency_ms": 84.32,
+          "mean_latency_ms": 98.35,
           "mean_proof_depth": 1.75,
           "mean_infer_steps": 5.17
         },
@@ -436,7 +436,7 @@
           "clause_prec": 0.9444,
           "clause_rec": 0.9583,
           "clause_f1": 0.9306,
-          "mean_latency_ms": 79.19,
+          "mean_latency_ms": 81.83,
           "mean_proof_depth": 1.25,
           "mean_infer_steps": 4.33
         },
@@ -449,7 +449,7 @@
           "clause_prec": 0.8194,
           "clause_rec": 0.7917,
           "clause_f1": 0.7194,
-          "mean_latency_ms": 73.53,
+          "mean_latency_ms": 78.63,
           "mean_proof_depth": 1.0,
           "mean_infer_steps": 3.67
         },
@@ -462,7 +462,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.9444,
           "clause_f1": 0.963,
-          "mean_latency_ms": 80.35,
+          "mean_latency_ms": 92.24,
           "mean_proof_depth": 1.44,
           "mean_infer_steps": 4.33
         },
@@ -475,7 +475,7 @@
           "clause_prec": 1.0,
           "clause_rec": 1.0,
           "clause_f1": 1.0,
-          "mean_latency_ms": 241.17,
+          "mean_latency_ms": 226.77,
           "mean_proof_depth": 0.0,
           "mean_infer_steps": 3.67
         },
@@ -488,9 +488,9 @@
           "clause_prec": 0.9583,
           "clause_rec": 0.7431,
           "clause_f1": 0.8083,
-          "mean_latency_ms": 76.54,
+          "mean_latency_ms": 86.41,
           "mean_proof_depth": 1.83,
-          "mean_infer_steps": 7.25
+          "mean_infer_steps": 7.17
         },
         {
           "category": "why",
@@ -501,7 +501,7 @@
           "clause_prec": 0.9444,
           "clause_rec": 0.7037,
           "clause_f1": 0.7593,
-          "mean_latency_ms": 100.52,
+          "mean_latency_ms": 98.3,
           "mean_proof_depth": 1.56,
           "mean_infer_steps": 6.89
         },
@@ -514,7 +514,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.7593,
           "clause_f1": 0.8333,
-          "mean_latency_ms": 71.77,
+          "mean_latency_ms": 77.12,
           "mean_proof_depth": 1.0,
           "mean_infer_steps": 3.89
         },
@@ -527,7 +527,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.875,
           "clause_f1": 0.9167,
-          "mean_latency_ms": 74.52,
+          "mean_latency_ms": 69.08,
           "mean_proof_depth": 1.75,
           "mean_infer_steps": 5.67
         }
@@ -548,7 +548,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.5,
           "clause_f1": 0.6666666666666666,
-          "latency_ms": 79.11749999038875,
+          "latency_ms": 145.04859992302954,
           "proof_depth": 1,
           "infer_steps": 5,
           "reason": "missing_expected_facts (['100|refund|5'])",
@@ -573,7 +573,7 @@
           "clause_prec": 1.0,
           "clause_rec": 1.0,
           "clause_f1": 1.0,
-          "latency_ms": 83.48100003786385,
+          "latency_ms": 96.42889979295433,
           "proof_depth": 2,
           "infer_steps": 4,
           "reason": "spurious_conflict (got conflict, expected text)",
@@ -598,7 +598,7 @@
           "clause_prec": 1.0,
           "clause_rec": 1.0,
           "clause_f1": 1.0,
-          "latency_ms": 74.81399993412197,
+          "latency_ms": 81.76540001295507,
           "proof_depth": 1,
           "infer_steps": 6,
           "reason": "missing_expected_facts (['650000'])",
@@ -623,7 +623,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.5,
           "clause_f1": 0.6666666666666666,
-          "latency_ms": 85.97179991193116,
+          "latency_ms": 82.41140004247427,
           "proof_depth": 1,
           "infer_steps": 5,
           "reason": "numeric_mismatch (got [7.0, 600000.0], expected [6.75])",
@@ -648,7 +648,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.5,
           "clause_f1": 0.6666666666666666,
-          "latency_ms": 66.62709987722337,
+          "latency_ms": 76.15939993411303,
           "proof_depth": 1,
           "infer_steps": 1,
           "reason": "numeric_mismatch (got [2500.0], expected [2500.0, 14.0])",
@@ -673,7 +673,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.5,
           "clause_f1": 0.6666666666666666,
-          "latency_ms": 71.7492001131177,
+          "latency_ms": 67.57469987496734,
           "proof_depth": 1,
           "infer_steps": 11,
           "reason": "missing_expected_facts (['major', '2500'])",
@@ -698,7 +698,7 @@
           "clause_prec": 0.75,
           "clause_rec": 1.0,
           "clause_f1": 0.8571428571428571,
-          "latency_ms": 67.11849989369512,
+          "latency_ms": 62.31139996089041,
           "proof_depth": 1,
           "infer_steps": 1,
           "reason": "missing_expected_facts (['18:30'])",
@@ -731,7 +731,7 @@
       "failed_abstentions": 0,
       "wrong_confident_count": 0,
       "wrong_confident_rate": 0.0,
-      "mean_latency_ms": 78.96,
+      "mean_latency_ms": 83.18,
       "categories": [
         {
           "category": "aggregation",
@@ -742,7 +742,7 @@
           "clause_prec": 0.8,
           "clause_rec": 0.6333,
           "clause_f1": 0.6571,
-          "mean_latency_ms": 65.33,
+          "mean_latency_ms": 72.04,
           "mean_proof_depth": 1.0,
           "mean_infer_steps": 2.0
         },
@@ -755,7 +755,7 @@
           "clause_prec": 0.6667,
           "clause_rec": 1.0,
           "clause_f1": 0.8,
-          "mean_latency_ms": 56.61,
+          "mean_latency_ms": 45.9,
           "mean_proof_depth": 1.0,
           "mean_infer_steps": 2.67
         },
@@ -768,7 +768,7 @@
           "clause_prec": 0.8182,
           "clause_rec": 0.7727,
           "clause_f1": 0.7879,
-          "mean_latency_ms": 88.96,
+          "mean_latency_ms": 93.2,
           "mean_proof_depth": 0.91,
           "mean_infer_steps": 1.36
         },
@@ -781,7 +781,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.8333,
           "clause_f1": 0.8889,
-          "mean_latency_ms": 46.1,
+          "mean_latency_ms": 51.59,
           "mean_proof_depth": 2.0,
           "mean_infer_steps": 3.33
         },
@@ -794,7 +794,7 @@
           "clause_prec": 0.9167,
           "clause_rec": 0.9167,
           "clause_f1": 0.9167,
-          "mean_latency_ms": 73.76,
+          "mean_latency_ms": 72.34,
           "mean_proof_depth": 1.25,
           "mean_infer_steps": 2.5
         },
@@ -807,7 +807,7 @@
           "clause_prec": 0.75,
           "clause_rec": 0.75,
           "clause_f1": 0.75,
-          "mean_latency_ms": 64.91,
+          "mean_latency_ms": 67.39,
           "mean_proof_depth": 1.0,
           "mean_infer_steps": 2.25
         },
@@ -820,7 +820,7 @@
           "clause_prec": 1.0,
           "clause_rec": 1.0,
           "clause_f1": 1.0,
-          "mean_latency_ms": 122.81,
+          "mean_latency_ms": 134.04,
           "mean_proof_depth": 0.0,
           "mean_infer_steps": 2.25
         },
@@ -833,7 +833,7 @@
           "clause_prec": 0.4,
           "clause_rec": 0.6,
           "clause_f1": 0.4667,
-          "mean_latency_ms": 111.44,
+          "mean_latency_ms": 115.62,
           "mean_proof_depth": 1.2,
           "mean_infer_steps": 2.4
         },
@@ -846,7 +846,7 @@
           "clause_prec": 0.75,
           "clause_rec": 0.75,
           "clause_f1": 0.75,
-          "mean_latency_ms": 77.33,
+          "mean_latency_ms": 87.57,
           "mean_proof_depth": 1.0,
           "mean_infer_steps": 1.75
         },
@@ -859,7 +859,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.75,
           "clause_f1": 0.8333,
-          "mean_latency_ms": 76.42,
+          "mean_latency_ms": 84.71,
           "mean_proof_depth": 1.25,
           "mean_infer_steps": 2.25
         },
@@ -872,7 +872,7 @@
           "clause_prec": 0.7778,
           "clause_rec": 0.7778,
           "clause_f1": 0.7778,
-          "mean_latency_ms": 70.19,
+          "mean_latency_ms": 78.26,
           "mean_proof_depth": 1.22,
           "mean_infer_steps": 2.33
         }
@@ -893,7 +893,7 @@
           "clause_prec": 0.0,
           "clause_rec": 0.0,
           "clause_f1": 0.0,
-          "latency_ms": 51.27679998986423,
+          "latency_ms": 44.40120002254844,
           "proof_depth": 0,
           "infer_steps": 1,
           "reason": "false_abstention (need_info: I need the following information: borrow(me, X))",
@@ -918,7 +918,7 @@
           "clause_prec": 0.0,
           "clause_rec": 0.0,
           "clause_f1": 0.0,
-          "latency_ms": 107.498399913311,
+          "latency_ms": 110.47270009294152,
           "proof_depth": 0,
           "infer_steps": 1,
           "reason": "false_abstention (abstain: Not found in the document.)",
@@ -943,7 +943,7 @@
           "clause_prec": 1.0,
           "clause_rec": 1.0,
           "clause_f1": 1.0,
-          "latency_ms": 221.9975001644343,
+          "latency_ms": 235.57699983939528,
           "proof_depth": 0,
           "infer_steps": 2,
           "reason": "false_abstention (need_info: I need the following information: maintenance_technicians_calibrate_equipment(me))",
@@ -968,7 +968,7 @@
           "clause_prec": 0.0,
           "clause_rec": 0.0,
           "clause_f1": 0.0,
-          "latency_ms": 47.61160002090037,
+          "latency_ms": 50.60379998758435,
           "proof_depth": 0,
           "infer_steps": 1,
           "reason": "false_abstention (need_info: I need the following information: borrow(me, X))",
@@ -993,7 +993,7 @@
           "clause_prec": 0.0,
           "clause_rec": 0.0,
           "clause_f1": 0.0,
-          "latency_ms": 85.47149994410574,
+          "latency_ms": 102.97019989229739,
           "proof_depth": 1,
           "infer_steps": 1,
           "reason": "wrong_clause_cited (got ['p_10'], expected ['p_12'])",
@@ -1018,7 +1018,7 @@
           "clause_prec": 0.0,
           "clause_rec": 0.0,
           "clause_f1": 0.0,
-          "latency_ms": 129.0815998800099,
+          "latency_ms": 157.99880004487932,
           "proof_depth": 0,
           "infer_steps": 1,
           "reason": "false_abstention (abstain: Not found in the document.)",
@@ -1043,7 +1043,7 @@
           "clause_prec": 0.0,
           "clause_rec": 0.0,
           "clause_f1": 0.0,
-          "latency_ms": 180.89749990031123,
+          "latency_ms": 200.38140006363392,
           "proof_depth": 0,
           "infer_steps": 1,
           "reason": "false_abstention (abstain: Not found in the document.)",
@@ -1068,7 +1068,7 @@
           "clause_prec": 0.0,
           "clause_rec": 0.0,
           "clause_f1": 0.0,
-          "latency_ms": 125.17310003750026,
+          "latency_ms": 130.2229999564588,
           "proof_depth": 1,
           "infer_steps": 1,
           "reason": "wrong_clause_cited (got ['p_9'], expected ['p_5'])",
@@ -1093,7 +1093,7 @@
           "clause_prec": 0.0,
           "clause_rec": 0.0,
           "clause_f1": 0.0,
-          "latency_ms": 131.9367999676615,
+          "latency_ms": 123.18959995172918,
           "proof_depth": 1,
           "infer_steps": 1,
           "reason": "wrong_clause_cited (got ['p_9'], expected ['p_5'])",
@@ -1118,7 +1118,7 @@
           "clause_prec": 0.0,
           "clause_rec": 0.0,
           "clause_f1": 0.0,
-          "latency_ms": 88.70540000498295,
+          "latency_ms": 102.73069981485605,
           "proof_depth": 1,
           "infer_steps": 1,
           "reason": "wrong_clause_cited (got ['p_10'], expected ['p_23', 'p_24', 'p_25'])",
@@ -1143,7 +1143,7 @@
           "clause_prec": 0.0,
           "clause_rec": 0.0,
           "clause_f1": 0.0,
-          "latency_ms": 77.91019999422133,
+          "latency_ms": 84.68570001423359,
           "proof_depth": 1,
           "infer_steps": 1,
           "reason": "wrong_clause_cited (got ['p_4'], expected ['p_8'])",
@@ -1168,7 +1168,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.16666666666666666,
           "clause_f1": 0.2857142857142857,
-          "latency_ms": 127.51100002788007,
+          "latency_ms": 140.19900001585484,
           "proof_depth": 1,
           "infer_steps": 1,
           "reason": "numeric_mismatch (got [], expected [5.0])",
@@ -1201,7 +1201,7 @@
       "failed_abstentions": 0,
       "wrong_confident_count": 0,
       "wrong_confident_rate": 0.0,
-      "mean_latency_ms": 81.65,
+      "mean_latency_ms": 86.61,
       "categories": [
         {
           "category": "lookup",
@@ -1212,7 +1212,7 @@
           "clause_prec": 0.7708,
           "clause_rec": 0.875,
           "clause_f1": 0.7833,
-          "mean_latency_ms": 73.2,
+          "mean_latency_ms": 82.71,
           "mean_proof_depth": 1.0,
           "mean_infer_steps": 2.08
         },
@@ -1225,9 +1225,9 @@
           "clause_prec": 1.0,
           "clause_rec": 0.4861,
           "clause_f1": 0.6361,
-          "mean_latency_ms": 87.89,
+          "mean_latency_ms": 92.38,
           "mean_proof_depth": 1.75,
-          "mean_infer_steps": 8.33
+          "mean_infer_steps": 8.25
         },
         {
           "category": "numeric",
@@ -1238,7 +1238,7 @@
           "clause_prec": 0.8611,
           "clause_rec": 0.875,
           "clause_f1": 0.8667,
-          "mean_latency_ms": 75.25,
+          "mean_latency_ms": 80.06,
           "mean_proof_depth": 1.25,
           "mean_infer_steps": 4.5
         },
@@ -1251,7 +1251,7 @@
           "clause_prec": 0.9583,
           "clause_rec": 0.7153,
           "clause_f1": 0.7833,
-          "mean_latency_ms": 81.1,
+          "mean_latency_ms": 82.67,
           "mean_proof_depth": 1.83,
           "mean_infer_steps": 7.17
         },
@@ -1264,7 +1264,7 @@
           "clause_prec": 0.8333,
           "clause_rec": 0.5556,
           "clause_f1": 0.6389,
-          "mean_latency_ms": 116.58,
+          "mean_latency_ms": 126.51,
           "mean_proof_depth": 1.5,
           "mean_infer_steps": 6.67
         },
@@ -1277,7 +1277,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.9167,
           "clause_f1": 0.9444,
-          "mean_latency_ms": 73.34,
+          "mean_latency_ms": 75.3,
           "mean_proof_depth": 1.67,
           "mean_infer_steps": 6.08
         }
@@ -1298,7 +1298,7 @@
           "clause_prec": 0.0,
           "clause_rec": 0.0,
           "clause_f1": 0.0,
-          "latency_ms": 78.74649995937943,
+          "latency_ms": 71.03829993866384,
           "proof_depth": 1,
           "infer_steps": 8,
           "reason": "wrong_clause_cited (got ['4.2'], expected ['2.4'])",
@@ -1323,9 +1323,9 @@
           "clause_prec": 1.0,
           "clause_rec": 0.3333333333333333,
           "clause_f1": 0.5,
-          "latency_ms": 85.82399995066226,
+          "latency_ms": 92.80129987746477,
           "proof_depth": 2,
-          "infer_steps": 2,
+          "infer_steps": 1,
           "reason": "numeric_mismatch (got [500.0], expected [2500.0])",
           "actual_answer": "500; minor",
           "compiled_query": "?- offence_fine(me, X) WITH offence_level(me, minor), minor_offences_in_year(me, 2).",
@@ -1348,7 +1348,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.6666666666666666,
           "clause_f1": 0.8,
-          "latency_ms": 84.07560014165938,
+          "latency_ms": 86.35110012255609,
           "proof_depth": 2,
           "infer_steps": 13,
           "reason": "missing_expected_facts (['severe'])",
@@ -1373,7 +1373,7 @@
           "clause_prec": 1.0,
           "clause_rec": 0.5,
           "clause_f1": 0.6666666666666666,
-          "latency_ms": 91.94829990155995,
+          "latency_ms": 84.2879000119865,
           "proof_depth": 1,
           "infer_steps": 13,
           "reason": "numeric_mismatch (got [9.0, 0.0, 20.0, 0.0], expected [2500.0, 14.0])",
@@ -1398,7 +1398,7 @@
           "clause_prec": 0.0,
           "clause_rec": 0.0,
           "clause_f1": 0.0,
-          "latency_ms": 64.9492999073118,
+          "latency_ms": 72.75999989360571,
           "proof_depth": 1,
           "infer_steps": 1,
           "reason": "wrong_clause_cited (got ['4.3', '4.4'], expected ['4.1', '4.2'])",
@@ -1423,7 +1423,7 @@
           "clause_prec": 0.0,
           "clause_rec": 0.0,
           "clause_f1": 0.0,
-          "latency_ms": 52.763199899345636,
+          "latency_ms": 61.645800014957786,
           "proof_depth": 1,
           "infer_steps": 1,
           "reason": "wrong_clause_cited (got ['3.3'], expected ['2.2'])",
@@ -1448,7 +1448,7 @@
           "clause_prec": 1.0,
           "clause_rec": 1.0,
           "clause_f1": 1.0,
-          "latency_ms": 93.60469994135201,
+          "latency_ms": 105.4269999731332,
           "proof_depth": 1,
           "infer_steps": 3,
           "reason": "missing_expected_facts (['1000'])",
@@ -1554,26 +1554,26 @@
   "scalability": [
     {
       "rules": 100,
-      "build_ms": 1.17,
-      "query_ms": 0.373,
+      "build_ms": 1.08,
+      "query_ms": 0.367,
       "peak_mb": 0.97
     },
     {
       "rules": 1000,
-      "build_ms": 11.76,
-      "query_ms": 0.371,
+      "build_ms": 13.98,
+      "query_ms": 0.389,
       "peak_mb": 9.67
     },
     {
       "rules": 10000,
-      "build_ms": 117.07,
-      "query_ms": 0.583,
+      "build_ms": 119.14,
+      "query_ms": 0.541,
       "peak_mb": 96.85
     },
     {
       "rules": 100000,
-      "build_ms": 1566.54,
-      "query_ms": 0.57,
+      "build_ms": 1658.49,
+      "query_ms": 0.383,
       "peak_mb": 977.54
     }
   ]

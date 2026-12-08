@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -14,10 +15,14 @@ from clausio.question.intents import IntentSpec
 from clausio.question.normalize import normalize_question
 from clausio.question.querylang import format_console_query
 from clausio.question.slots import CompiledQuery, compile_question
-from clausio.question.trie import ConceptTrie
+from clausio.question.trie import ConceptTrie, TrieMatch
 
 _RETRACT_RE = re.compile(r"\b(?:forget|retract|clear|remove)\s+(?:my\s+)?(.+)$", re.IGNORECASE)
-_FOLLOWUP_SUBJ_RE = re.compile(r"\b(?:it|that|this|what if it|same)\b", re.IGNORECASE)
+_FOLLOWUP_SUBJ_RE = re.compile(r"\b(?:it|that|this|what if it|same|were)\b", re.IGNORECASE)
+_FOLLOWUP_TURN_RE = re.compile(
+    r"^\s*(?:and\s+(?:if|with|suppose|what\s+if)|what\s+if\s+(?:i|my|it)\s+(?:also|instead|have|were)|suppose\s+(?:instead|also)|if\s+instead|now\s+what\s+if)\b",
+    re.IGNORECASE,
+)
 
 
 class DialogueTurn(BaseModel):
@@ -63,6 +68,7 @@ class DialogueSession:
         self.last_subject: str = default_subject
         self.last_goal_predicate: str | None = None
         self.last_metric_predicate: str | None = None
+        self.last_intent: str | None = None
         self.use_fuzzy = use_fuzzy
         self.allow_clarification = allow_clarification
         # Keyed by (predicate, subject) so new user facts overwrite stale values cleanly
@@ -158,34 +164,78 @@ class DialogueSession:
             use_fuzzy=self.use_fuzzy,
         )
 
-        # 3. Follow-up inheritance ("what if it is 78%?") when no metric concept matched in current turn
+        is_followup_turn = bool(_FOLLOWUP_TURN_RE.search(user_text))
+
+        # 3. Follow-up inheritance ("what if it is 78%?", "and if my attendance were 80?")
         if (
             not compiled.provided_facts
             and compiled.quantities
             and self.last_metric_predicate is not None
-            and _FOLLOWUP_SUBJ_RE.search(norm.normalized)
+            and (_FOLLOWUP_SUBJ_RE.search(norm.normalized) or is_followup_turn)
         ):
             q = compiled.quantities[0]
+            c_unit = q.canonical_unit
+            if c_unit is None and self.ontology and self.last_metric_predicate in self.ontology.concepts:
+                c_unit = self.ontology.concepts[self.last_metric_predicate].unit
             compiled.provided_facts.append(
                 Fact(
                     id=f"sf_{self.last_metric_predicate}_followup",
                     predicate=self.last_metric_predicate,
-                    args=[Atom(self.last_subject), Num(q.canonical_value, q.canonical_unit)],
+                    args=[Atom(self.last_subject), Num(q.canonical_value, c_unit)],
                     truth="true",
                     origin="user",
                 )
             )
 
-        # Inherit last goal predicate if current turn is a pure what-if update ("what if my attendance is 78%?")
+        # Inherit last goal predicate if current turn is a follow-up update ("and if my attendance were 80?", "what if I also have 0 backlogs?")
+        prov_preds_turn = {f.predicate for f in compiled.provided_facts}
+        goal_is_only_premise = compiled.goal is not None and compiled.goal.predicate in prov_preds_turn
+        can_inherit_goal = bool(
+            is_followup_turn
+            or _FOLLOWUP_SUBJ_RE.search(norm.normalized)
+            or compiled.provided_facts
+        )
         if (
-            compiled.goal is None
-            and self.last_goal_predicate is not None
-            and compiled.provided_facts
+            self.last_goal_predicate is not None
+            and can_inherit_goal
+            and (
+                compiled.goal is None
+                or (is_followup_turn and (goal_is_only_premise or compiled.provided_facts))
+            )
         ):
+            if self.last_intent == "yes_no_eligibility" and not any(
+                w in norm.normalized for w in ("how much", "how many", "what fine", "what fee", "what percentage")
+            ):
+                compiled.intent = "yes_no_eligibility"
+            is_polar_prev = compiled.intent == "yes_no_eligibility"
+            goal_args: list[Any] = [Atom(self.last_subject), Atom("yes") if is_polar_prev else Var("X")]
+            if self.kb is not None:
+                k_rules = self.kb.query_rules(head_predicate=self.last_goal_predicate)
+                if k_rules:
+                    arity = len(k_rules[0].head.args)
+                    all_polar = all(
+                        len(r.head.args) >= 2 and getattr(r.head.args[1], "value", None) in {"yes", "no"}
+                        for r in k_rules
+                    )
+                    if arity == 2 and is_polar_prev and all_polar:
+                        goal_args = [Atom(self.last_subject), Atom("yes")]
+                    else:
+                        goal_args = [Atom(self.last_subject), *[Var(f"X{i}" if i > 0 else "X") for i in range(max(0, arity - 1))]]
             compiled.goal = PredicateAtom(
                 predicate=self.last_goal_predicate,
-                args=[Atom(self.last_subject), Var("X")],
+                args=goal_args,
             )
+            if not compiled.matched_concepts:
+                compiled.matched_concepts.append(
+                    TrieMatch(
+                        surface=self.last_goal_predicate.replace("_", " "),
+                        concept_ids=[self.last_goal_predicate],
+                        start_token=0,
+                        end_token=1,
+                        score=0.95,
+                        match_type="exact",
+                    )
+                )
 
         # 4. Accumulate newly extracted facts into session state
         for f in compiled.provided_facts:
@@ -195,6 +245,7 @@ class DialogueSession:
 
         if compiled.goal is not None:
             self.last_goal_predicate = compiled.goal.predicate
+            self.last_intent = compiled.intent
 
         # Update compiled query's provided_facts & query_text with full accumulated session facts
         merged_facts = self.current_facts()

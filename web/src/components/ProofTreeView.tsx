@@ -1,8 +1,10 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { CheckCircle2, ChevronDown, ChevronRight, CircleDot, ShieldAlert, XCircle } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronRight, CircleDot, HelpCircle, ShieldAlert, XCircle } from 'lucide-react'
 import { useState } from 'react'
+import { api } from '../api/client'
 import { useClausio } from '../context/ClausioContext'
-import type { ProofNode } from '../types/clausio'
+import type { ProofNode, RuleWhyNotResponse } from '../types/clausio'
+import { Button } from './ui/Primitives'
 
 const STATUS_BADGE: Record<ProofNode['status'], { color: string; bg: string; label: string }> = {
   proved: { color: 'var(--success)', bg: 'var(--success-soft)', label: 'proved' },
@@ -162,8 +164,38 @@ function TreeNode({
   )
 }
 
-export function ProofTreeView({ proofs }: { proofs: ProofNode[] }) {
+export function ProofTreeView({
+  proofs,
+  sessionId = 'default',
+}: {
+  proofs: ProofNode[]
+  sessionId?: string
+}) {
   const [selected, setSelected] = useState<ProofNode | null>(null)
+  const [ruleExplain, setRuleExplain] = useState<RuleWhyNotResponse | null>(null)
+  const [explaining, setExplaining] = useState(false)
+  const [explainErr, setExplainErr] = useState<string | null>(null)
+  const { openSourceViewer } = useClausio()
+
+  const inspectRuleWhyNot = async (node: ProofNode) => {
+    if (!node.rule_id) return
+    setExplaining(true)
+    setExplainErr(null)
+    try {
+      const goalPred = node.goal.split('(', 1)[0].trim()
+      const res = await api.explainRule({
+        rule_id: node.rule_id,
+        goal_predicate: goalPred || undefined,
+        session_id: sessionId,
+      })
+      setRuleExplain(res)
+    } catch (e) {
+      setExplainErr(e instanceof Error ? e.message : 'Unable to inspect rule evaluation')
+    } finally {
+      setExplaining(false)
+    }
+  }
+
   if (!proofs || proofs.length === 0) {
     return (
       <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-4 text-[12px] text-[var(--text-3)]">
@@ -177,16 +209,81 @@ export function ProofTreeView({ proofs }: { proofs: ProofNode[] }) {
         <TreeNode
           key={`${p.goal}-${idx}`}
           node={p}
-          onSelectNode={setSelected}
+          onSelectNode={(n) => {
+            setSelected(n)
+            setRuleExplain(null)
+            setExplainErr(null)
+          }}
           selectedGoal={selected?.goal || null}
         />
       ))}
       {selected && (
-        <div className="rounded-[12px] border border-[var(--accent)]/30 bg-[var(--surface-2)] p-3 text-[12px]">
-          <div className="font-mono font-semibold text-[var(--accent)]">Selected Node</div>
-          <div className="mt-1 font-mono text-[var(--text-1)]">{selected.goal}</div>
+        <div className="rounded-[12px] border border-[var(--accent)]/30 bg-[var(--surface-2)] p-3 text-[12px] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono font-semibold text-[var(--accent)]">Selected Proof Node</span>
+            {selected.rule_id && (
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={explaining}
+                onClick={() => void inspectRuleWhyNot(selected)}
+              >
+                <HelpCircle className="h-3.5 w-3.5" /> Why not this rule?
+              </Button>
+            )}
+          </div>
+          <div className="font-mono text-[var(--text-1)] break-all">{selected.goal}</div>
           {selected.source?.span_text && (
-            <p className="mt-1.5 text-[var(--text-2)]">“{selected.source.span_text}”</p>
+            <p className="text-[var(--text-2)]">“{selected.source.span_text}”</p>
+          )}
+          {explainErr && <div className="text-[11px] text-[var(--danger)]">{explainErr}</div>}
+          {ruleExplain && (
+            <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-1)] p-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[11px] font-semibold text-[var(--accent)]">
+                  Rule Diagnostic · {ruleExplain.rule_id}
+                </span>
+                <span className="rounded bg-[var(--surface-3)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--text-2)]">
+                  {ruleExplain.status}
+                </span>
+              </div>
+              <p className="text-[12px] text-[var(--text-2)]">{ruleExplain.explanation}</p>
+              <pre className="overflow-x-auto rounded bg-[var(--surface-2)] p-2 font-mono text-[11px] text-[var(--text-1)]">
+                {ruleExplain.dsl_text}
+              </pre>
+              {ruleExplain.siblings.length > 0 && (
+                <div className="space-y-1">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-3)]">
+                    Competing &amp; Sibling Rules ({ruleExplain.siblings.length})
+                  </div>
+                  {ruleExplain.siblings.map((sib) => (
+                    <div
+                      key={sib.rule_id}
+                      className="flex items-start justify-between gap-2 rounded border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-[11px]"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono font-semibold text-[var(--text-1)]">
+                          {sib.rule_id} (p{sib.priority})
+                        </div>
+                        <div className="text-[var(--text-2)]">{sib.explanation}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openSourceViewer({
+                            docId: sib.doc_id,
+                            clauseId: sib.clause_id,
+                          })
+                        }
+                        className="shrink-0 rounded bg-[var(--surface-3)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-2)] hover:text-[var(--accent)] cursor-pointer"
+                      >
+                        {sib.status} · Cl. {sib.clause_id}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}

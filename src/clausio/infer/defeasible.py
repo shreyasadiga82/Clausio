@@ -114,17 +114,32 @@ def resolve_defeasible(
     defeat_records: list[DefeatRecord] = []
     seen_defeat_pairs: set[tuple[str, str]] = set()
 
-    # Pass 1: Direct exception_of defeat (defeats target even if same head value or different)
-    for i, d_win in enumerate(derivations):
+    # Pass 1: Direct exception_of defeat (highest priority first so defeated exceptions don't cascade)
+    order = sorted(
+        range(len(derivations)),
+        key=lambda idx: -(r.priority if (r := derivations[idx].rule) is not None else 0),
+    )
+    for i in order:
+        if i in defeated_indices:
+            continue
+        d_win = derivations[i]
         if d_win.rule is None or d_win.rule.exception_of is None:
             continue
         target_id = d_win.rule.exception_of
-        for j, d_lose in enumerate(derivations):
-            if i == j or d_lose.rule is None:
+        for j in range(len(derivations)):
+            if i == j:
                 continue
-            if d_lose.rule.id == target_id and _conflict_key(d_win.atom) == _conflict_key(
-                d_lose.atom
-            ):
+            d_lose = derivations[j]
+            if d_lose.rule is None or d_lose.rule.id != target_id:
+                continue
+            same_key = _conflict_key(d_win.atom) == _conflict_key(d_lose.atom)
+            same_subject_exc = (
+                d_win.atom.predicate == d_lose.atom.predicate
+                and len(d_win.atom.args) >= 2
+                and len(d_lose.atom.args) >= 2
+                and d_win.atom.args[0] == d_lose.atom.args[0]
+            )
+            if same_key or same_subject_exc:
                 defeated_indices.add(j)
                 pair = (d_lose.rule.id, d_win.rule.id)
                 if pair not in seen_defeat_pairs:

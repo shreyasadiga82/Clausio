@@ -37,6 +37,7 @@ interface SourceTarget {
   docId: string
   clauseId?: string
   page?: number
+  spanText?: string
 }
 
 interface ClausioContextValue {
@@ -68,7 +69,7 @@ interface ClausioContextValue {
   pushToast: (t: Omit<ToastItem, 'id'>) => void
   dismissToast: (id: string) => void
   sourceTarget: SourceTarget | null
-  openSourceViewer: (prov: Pick<Provenance, 'doc_id' | 'clause_id' | 'page'> | SourceTarget) => void
+  openSourceViewer: (prov: Pick<Provenance, 'doc_id' | 'clause_id' | 'page'> & { span_text?: string } | SourceTarget) => void
   closeSourceViewer: () => void
   commandOpen: boolean
   setCommandOpen: (v: boolean) => void
@@ -291,7 +292,7 @@ export function ClausioProvider({ children }: { children: ReactNode }) {
   }, [clearWorkspaceState, refreshAuth])
 
   const openSourceViewer = useCallback(
-    (prov: Pick<Provenance, 'doc_id' | 'clause_id' | 'page'> | SourceTarget) => {
+    (prov: (Pick<Provenance, 'doc_id' | 'clause_id' | 'page'> & { span_text?: string }) | SourceTarget) => {
       if ('docId' in prov) {
         setSourceTarget(prov)
       } else {
@@ -299,6 +300,7 @@ export function ClausioProvider({ children }: { children: ReactNode }) {
           docId: prov.doc_id || documents[0]?.id || '',
           clauseId: prov.clause_id,
           page: prov.page,
+          spanText: prov.span_text,
         })
       }
     },
