@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
+
+from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -12,8 +15,9 @@ if str(ROOT) not in sys.path:
 from eval.run_eval import load_full_workspace  # noqa: E402
 
 from clausio.answer import compose_answer  # noqa: E402
+from clausio.api.main import create_app  # noqa: E402
 from clausio.infer import Engine  # noqa: E402
-from clausio.question import compile_question  # noqa: E402
+from clausio.question import DialogueSession, compile_question  # noqa: E402
 
 
 def main() -> None:
@@ -64,6 +68,12 @@ def main() -> None:
             True,
             set(),
         ),
+        (
+            "Which policy has the higher penalty?",
+            "value",
+            False,
+            set(),
+        ),
     ]
 
     for idx, (question, exp_verdict, exp_abstain, exp_clauses) in enumerate(cases, start=1):
@@ -78,12 +88,45 @@ def main() -> None:
             assert got_clauses & exp_clauses, (
                 f"Demo #{idx} expected clause in {exp_clauses}, got {got_clauses}"
             )
+        if idx == 8:
+            assert len({c.doc_id for c in card.citations if c.doc_id}) >= 2
         assert card.llm_rephrased is None
         print(
             f"[PASS #{idx}] verdict={card.verdict} clauses={sorted(got_clauses)} | {card.one_line_answer}"
         )
 
-    print("All 7 live demo queries verified cleanly (LLM disabled).")
+    # Multi-turn follow-up check
+    sess = DialogueSession(ont, specs, kb=kb)
+    t1 = compose_answer(
+        sess.process_turn("Am I eligible for the End-Semester Exam with 70% attendance?").compiled,
+        eng,
+    )
+    t2 = compose_answer(sess.process_turn("and if my attendance were 80?").compiled, eng)
+    assert t1.verdict == "no" and t2.verdict == "yes"
+    print(f"[PASS #9] multi-turn follow-up: {t1.verdict} -> {t2.verdict}")
+
+    # Live Teach Clausio before/after diff check (isolated temp DB)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+        app = create_app(require_auth=False, preload_corpus=True, db_path=Path(td) / "demo.db")
+        client = TestClient(app)
+        teach = client.post(
+            "/rules/teach",
+            json={
+                "question": "Am I eligible for the End-Semester Exam with 59% attendance?",
+                "session_id": "demo_teach",
+                "dsl_text": (
+                    'rule R_DEMO_TEACH kind=strict priority=15 source="manual":\n'
+                    "  IF attendance(S, A) AND A >= 59\n"
+                    "  THEN exam_eligible(S, yes)"
+                ),
+            },
+        ).json()
+        assert teach["changed"] is True
+        assert teach["before_card"]["verdict"] == "no"
+        assert teach["after_card"]["verdict"] == "yes"
+        print("[PASS #10] teach rule before/after diff: no -> yes")
+
+    print("All 10 live demo checks verified cleanly (LLM disabled).")
 
 
 if __name__ == "__main__":

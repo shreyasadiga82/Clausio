@@ -44,11 +44,13 @@ make eval
 To enable role-separated multi-user accounts, SMTP OTP, and OAuth2, set `CLAUSIO_AUTH=on` (see `.env.example`).
 
 ## Documentation Map
+- [IEEE Assignment Report (PDF)](report/Clausio_IEEE_Report.pdf) & [Word (.docx)](report/Clausio_IEEE_Report.docx)
 - [Architecture Overview](docs/ARCHITECTURE.md)
 - [Algorithms & Complexity](docs/ALGORITHMS.md)
 - [Implementation Assumptions](docs/ASSUMPTIONS.md)
 - [Course Outcomes Justification](docs/JUSTIFICATION.md)
 - [Limitations & Scope](docs/LIMITATIONS.md)
-- [6-Minute Live Demo Script](demo/script.md)
-- [Submission Report Pack](docs/report_pack/architecture_summary.md)
-- [Phase Reports (0–10)](docs/PHASE_REPORTS/phase10.md)
+- [6-Minute Live Demo Script](demo/script.md) & [1-Page Cheat Sheet](demo/cheat_sheet.md)
+- [Viva Q&A Guide (40 Questions)](docs/VIVA.md)
+- [Submission Report Pack](docs/report_pack/results_summary.md)
+- [Phase Reports (10–14)](docs/PHASE_REPORTS/phase14.md)

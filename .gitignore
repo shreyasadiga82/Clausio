@@ -37,3 +37,5 @@ data/clausio.db*
 eval/reports/*.png
 eval/reports/*.pdf
 !eval/reports/.gitkeep
+*.zip
+.hypothesis/
