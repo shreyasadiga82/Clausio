@@ -12,6 +12,7 @@ export function SettingsPage() {
     setDensity,
     settings,
     authStatus,
+    demoMode,
     refreshWorkspace,
     pushToast,
   } = useClausio()
@@ -191,61 +192,77 @@ export function SettingsPage() {
         )}
       </Card>
 
-      {/* Auth / SMTP / OAuth Configuration Status */}
-      <Card className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-[15px] font-semibold">Authentication, SMTP OTP &amp; OAuth2</h2>
-            <p className="text-[12px] text-[var(--text-3)]">
-              Configured server-side via `.env`. Test live SMTP OTP delivery directly to your administrator address.
-            </p>
+      {/* Auth / SMTP / OAuth Configuration Status (only when CLAUSIO_AUTH=on) */}
+      {!demoMode && (
+        <Card className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[15px] font-semibold">Authentication, SMTP OTP &amp; OAuth2</h2>
+              <p className="text-[12px] text-[var(--text-3)]">
+                Configured server-side via `.env`. Test live SMTP OTP delivery directly to your administrator address.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!authStatus?.providers.smtp_configured}
+              onClick={async () => {
+                try {
+                  const res = await api.adminTestSmtp()
+                  pushToast({ title: `Test OTP dispatched to ${res.recipient}`, variant: 'success' })
+                } catch (err) {
+                  pushToast({
+                    title: 'SMTP test failed',
+                    description: err instanceof Error ? err.message : 'Error',
+                    variant: 'danger',
+                  })
+                }
+              }}
+            >
+              <Mail className="h-3.5 w-3.5" /> Test SMTP Email
+            </Button>
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!authStatus?.providers.smtp_configured}
-            onClick={async () => {
-              try {
-                const res = await api.adminTestSmtp()
-                pushToast({ title: `Test OTP dispatched to ${res.recipient}`, variant: 'success' })
-              } catch (err) {
-                pushToast({
-                  title: 'SMTP test failed',
-                  description: err instanceof Error ? err.message : 'Error',
-                  variant: 'danger',
-                })
-              }
-            }}
-          >
-            <Mail className="h-3.5 w-3.5" /> Test SMTP Email
-          </Button>
-        </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 text-[12px]">
-          <div className="flex items-center justify-between rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2">
-            <span>SMTP Mail OTP</span>
-            <Badge tone={authStatus?.providers.smtp_configured ? 'success' : 'warning'}>
-              {authStatus?.providers.smtp_configured ? 'Ready' : 'Not set'}
-            </Badge>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 text-[12px]">
+            <div className="flex items-center justify-between rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2">
+              <span>SMTP Mail OTP</span>
+              <Badge tone={authStatus?.providers.smtp_configured ? 'success' : 'warning'}>
+                {authStatus?.providers.smtp_configured ? 'Ready' : 'Not set'}
+              </Badge>
+            </div>
+            <div className="flex items-center justify-between rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2">
+              <span>Google OAuth 2.0</span>
+              <Badge tone={authStatus?.providers.google_configured ? 'success' : 'warning'}>
+                {authStatus?.providers.google_configured ? 'Ready' : 'Not set'}
+              </Badge>
+            </div>
+            <div className="flex items-center justify-between rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2">
+              <span>GitHub OAuth</span>
+              <Badge tone={authStatus?.providers.github_configured ? 'success' : 'warning'}>
+                {authStatus?.providers.github_configured ? 'Ready' : 'Not set'}
+              </Badge>
+            </div>
           </div>
-          <div className="flex items-center justify-between rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2">
-            <span>Google OAuth 2.0</span>
-            <Badge tone={authStatus?.providers.google_configured ? 'success' : 'warning'}>
-              {authStatus?.providers.google_configured ? 'Ready' : 'Not set'}
-            </Badge>
-          </div>
-          <div className="flex items-center justify-between rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2">
-            <span>GitHub OAuth</span>
-            <Badge tone={authStatus?.providers.github_configured ? 'success' : 'warning'}>
-              {authStatus?.providers.github_configured ? 'Ready' : 'Not set'}
-            </Badge>
-          </div>
-        </div>
-      </Card>
+        </Card>
+      )}
 
       {/* Data Management */}
       <Card className="space-y-3">
         <h2 className="text-[15px] font-semibold">Knowledge Base Data Management</h2>
         <div className="flex flex-wrap gap-2.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={async () => {
+              const res = await api.loadSamples()
+              await refreshWorkspace()
+              pushToast({
+                title: `Loaded ${res.documents} sample documents (${res.rules} rules)`,
+                variant: 'success',
+              })
+            }}
+          >
+            <Upload className="h-3.5 w-3.5" /> Load Samples
+          </Button>
           <Button variant="secondary" size="sm" onClick={handleExportKB}>
             <Download className="h-3.5 w-3.5" /> Export KB JSON
           </Button>

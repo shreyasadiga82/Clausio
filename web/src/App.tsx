@@ -30,6 +30,8 @@ const ADMIN_ONLY_ROUTES: RouteKey[] = [
   'styleguide',
 ]
 
+const AUTH_ONLY_ROUTES: RouteKey[] = ['account', 'users', 'history']
+
 function pathToRoute(pathname: string): RouteKey {
   const clean = pathname.replace(/^\/+|\/+$/g, '').toLowerCase()
   const valid: RouteKey[] = [
@@ -52,7 +54,7 @@ function pathToRoute(pathname: string): RouteKey {
 }
 
 function ClausioRouter() {
-  const { currentUser, isAdmin, loadingAuth } = useClausio()
+  const { currentUser, isAdmin, demoMode, loadingAuth } = useClausio()
   const [route, setRoute] = useState<RouteKey>(() =>
     typeof window !== 'undefined' ? pathToRoute(window.location.pathname) : 'home',
   )
@@ -61,14 +63,16 @@ function ClausioRouter() {
 
   const navigate = useCallback(
     (next: RouteKey) => {
-      const guarded = !isAdmin && ADMIN_ONLY_ROUTES.includes(next) ? 'home' : next
+      const blockedByAuth = demoMode && AUTH_ONLY_ROUTES.includes(next)
+      const blockedByRole = !isAdmin && ADMIN_ONLY_ROUTES.includes(next)
+      const guarded = blockedByAuth || blockedByRole ? 'home' : next
       setRoute(guarded)
       const targetPath = guarded === 'home' ? '/' : `/${guarded}`
       if (window.location.pathname !== targetPath) {
         window.history.pushState({}, '', targetPath)
       }
     },
-    [isAdmin],
+    [demoMode, isAdmin],
   )
 
   useEffect(() => {
@@ -77,12 +81,16 @@ function ClausioRouter() {
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
-  // Enforce strict role separation on URL changes or role demotion
+  // Enforce strict role separation and demo-mode route guards on URL changes
   useEffect(() => {
+    if (demoMode && AUTH_ONLY_ROUTES.includes(route)) {
+      navigate('home')
+      return
+    }
     if (currentUser && !isAdmin && ADMIN_ONLY_ROUTES.includes(route)) {
       navigate('home')
     }
-  }, [currentUser, isAdmin, route, navigate])
+  }, [currentUser, demoMode, isAdmin, route, navigate])
 
   const handleHeroAsk = useCallback(
     (q: string) => {
@@ -103,11 +111,14 @@ function ClausioRouter() {
     )
   }
 
-  if (!currentUser) {
+  if (!demoMode && !currentUser) {
     return <AuthPage />
   }
 
-  const effectiveRoute: RouteKey = !isAdmin && ADMIN_ONLY_ROUTES.includes(route) ? 'home' : route
+  const effectiveRoute: RouteKey =
+    (demoMode && AUTH_ONLY_ROUTES.includes(route)) || (!isAdmin && ADMIN_ONLY_ROUTES.includes(route))
+      ? 'home'
+      : route
 
   return (
     <AppShell route={effectiveRoute} onNavigate={navigate}>
@@ -136,10 +147,10 @@ function ClausioRouter() {
             />
           )}
           {effectiveRoute === 'whatif' && <WhatIfPage />}
-          {effectiveRoute === 'history' && (
+          {!demoMode && effectiveRoute === 'history' && (
             <UserHistoryPage onAskQuestion={handleHeroAsk} onNavigate={navigate} />
           )}
-          {effectiveRoute === 'account' && <AccountPage />}
+          {!demoMode && effectiveRoute === 'account' && <AccountPage />}
           {isAdmin && effectiveRoute === 'kb' && <KBExplorerPage />}
           {isAdmin && effectiveRoute === 'rules' && <RuleStudioPage initialRuleId={focusRuleId} />}
           {isAdmin && effectiveRoute === 'consistency' && (
@@ -147,7 +158,7 @@ function ClausioRouter() {
           )}
           {isAdmin && effectiveRoute === 'eval' && <EvalDashboardPage />}
           {isAdmin && effectiveRoute === 'upload' && <UploadPage onNavigate={navigate} />}
-          {isAdmin && effectiveRoute === 'users' && <AdminUsersPage />}
+          {!demoMode && isAdmin && effectiveRoute === 'users' && <AdminUsersPage />}
           {isAdmin && effectiveRoute === 'settings' && <SettingsPage />}
           {isAdmin && effectiveRoute === 'styleguide' && <StyleGuidePage />}
         </motion.div>

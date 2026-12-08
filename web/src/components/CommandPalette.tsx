@@ -44,6 +44,7 @@ export function CommandPalette({
     askableSummary,
     documents,
     isAdmin,
+    demoMode,
     openSourceViewer,
     refreshWorkspace,
   } = useClausio()
@@ -93,30 +94,40 @@ export function CommandPalette({
               subtitle: 'Process DOCX, PDF, or TXT into structured clauses and rules',
               onSelect: () => onNavigate('upload'),
             },
+            ...(!demoMode
+              ? [
+                  {
+                    id: 'act_users',
+                    category: 'Action' as const,
+                    title: 'Manage users & roles',
+                    subtitle: 'Inspect accounts, roles, and SMTP health',
+                    onSelect: () => onNavigate('users'),
+                  },
+                ]
+              : []),
+          ]
+        : demoMode
+          ? []
+          : [
+              {
+                id: 'act_history',
+                category: 'Action' as const,
+                title: 'Open My History',
+                subtitle: 'Search past answers and bookmarked proofs',
+                onSelect: () => onNavigate('history'),
+              },
+            ]),
+      ...(!demoMode
+        ? [
             {
-              id: 'act_users',
+              id: 'act_account',
               category: 'Action' as const,
-              title: 'Manage users & roles',
-              subtitle: 'Inspect accounts, roles, and SMTP health',
-              onSelect: () => onNavigate('users'),
+              title: 'Account & Security',
+              subtitle: 'Verify email via OTP, update password, or manage density preferences',
+              onSelect: () => onNavigate('account'),
             },
           ]
-        : [
-            {
-              id: 'act_history',
-              category: 'Action' as const,
-              title: 'Open My History',
-              subtitle: 'Search past answers and bookmarked proofs',
-              onSelect: () => onNavigate('history'),
-            },
-          ]),
-      {
-        id: 'act_account',
-        category: 'Action',
-        title: 'Account & Security',
-        subtitle: 'Verify email via OTP, update password, or manage density preferences',
-        onSelect: () => onNavigate('account'),
-      },
+        : []),
       {
         id: 'act_refresh',
         category: 'Action',

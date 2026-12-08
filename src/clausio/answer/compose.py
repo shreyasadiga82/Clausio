@@ -203,9 +203,7 @@ def _inspect_kb_policy(
         g_pred = compiled.goal.predicate
         key0 = compiled.goal.args[0]
         cands = [
-            f
-            for f in engine.kb.query_facts(predicate=g_pred, arg0=key0)
-            if f.source.clause_id
+            f for f in engine.kb.query_facts(predicate=g_pred, arg0=key0) if f.source.clause_id
         ]
         if (
             g_pred == "table_fact"
@@ -214,7 +212,9 @@ def _inspect_kb_policy(
         ):
             key1 = compiled.goal.args[1].value
             exact_rows = [
-                f for f in cands if len(f.args) >= 2 and isinstance(f.args[1], AtomTerm) and f.args[1].value == key1
+                f
+                for f in cands
+                if len(f.args) >= 2 and isinstance(f.args[1], AtomTerm) and f.args[1].value == key1
             ]
             if exact_rows:
                 cands = exact_rows
@@ -240,14 +240,18 @@ def _inspect_kb_policy(
                     if len(fact.args) >= 2 and isinstance(fact.args[1], StrTerm)
                     else fact.source.span_text
                 )
-                asks_perm = any(
-                    w in q_lower
-                    for w in ("allowed", "permitted", "can i", "may i", "are ", "is ")
-                ) and "prohibited" not in q_lower and "forbidden" not in q_lower
-                v_proh: Literal["yes", "no", "value"] = "no" if (is_polar_q and asks_perm) else "yes"
-                ans_txt = (
-                    f"No — prohibited ({clause_txt})" if v_proh == "no" else clause_txt
+                asks_perm = (
+                    any(
+                        w in q_lower
+                        for w in ("allowed", "permitted", "can i", "may i", "are ", "is ")
+                    )
+                    and "prohibited" not in q_lower
+                    and "forbidden" not in q_lower
                 )
+                v_proh: Literal["yes", "no", "value"] = (
+                    "no" if (is_polar_q and asks_perm) else "yes"
+                )
+                ans_txt = f"No — prohibited ({clause_txt})" if v_proh == "no" else clause_txt
                 return AnswerCard(
                     verdict=v_proh,
                     one_line_answer=ans_txt,

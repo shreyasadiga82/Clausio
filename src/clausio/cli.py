@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import sys
+import tempfile
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -249,6 +252,108 @@ def run_eval_cmd() -> None:
     state = AppState(preload_corpus=True, require_auth=False, db_path=":memory:")
     res = run_lightweight_gold_eval(state)
     console.print(json.dumps(res, indent=2))
+
+
+@app.command()
+def doctor() -> None:
+    """Verify Python runtime, dependencies, sample corpus, web build, and writable data dir."""
+    checks: list[tuple[str, bool, str, str]] = []
+
+    py_ok = sys.version_info >= (3, 11)
+    checks.append(
+        (
+            "Python >= 3.11",
+            py_ok,
+            f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+            "Install Python 3.11 or newer",
+        )
+    )
+
+    req_mods = [
+        "fastapi",
+        "uvicorn",
+        "pydantic",
+        "docx",
+        "pdfplumber",
+        "yaml",
+        "networkx",
+        "rich",
+        "typer",
+        "httpx",
+    ]
+    missing_mods = [m for m in req_mods if find_spec(m) is None]
+    checks.append(
+        (
+            "Core Python dependencies",
+            len(missing_mods) == 0,
+            "all present" if not missing_mods else f"missing: {', '.join(missing_mods)}",
+            "Run: pip install -e .[dev]",
+        )
+    )
+
+    sample_files = [
+        ROOT / "data" / "corpus" / "academic_regulations.docx",
+        ROOT / "data" / "corpus" / "scholarship_fee_policy.pdf",
+        ROOT / "data" / "corpus" / "lab_hostel_conduct_policy.docx",
+    ]
+    missing_samples = [p.name for p in sample_files if not p.is_file()]
+    checks.append(
+        (
+            "Sample corpus data",
+            len(missing_samples) == 0,
+            "3/3 documents present"
+            if not missing_samples
+            else f"missing: {', '.join(missing_samples)}",
+            "Ensure data/corpus/* sample files are checked out",
+        )
+    )
+
+    web_index = ROOT / "web" / "dist" / "index.html"
+    checks.append(
+        (
+            "Frontend production build",
+            web_index.is_file(),
+            str(web_index.relative_to(ROOT))
+            if web_index.is_file()
+            else "web/dist/index.html missing",
+            "Run: cd web && npm ci && npm run build",
+        )
+    )
+
+    data_dir = ROOT / "data"
+    writable = False
+    write_detail = "untested"
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=data_dir, prefix=".doctor_", delete=True) as tf:
+            tf.write(b"ok")
+            tf.flush()
+        writable = True
+        write_detail = "data/ is writable"
+    except OSError as exc:
+        write_detail = str(exc)
+    checks.append(
+        (
+            "Writable data directory",
+            writable,
+            write_detail,
+            "Check filesystem permissions on ./data",
+        )
+    )
+
+    tbl = RichTable(title="Clausio Doctor Self-Check")
+    tbl.add_column("Check")
+    tbl.add_column("Status")
+    tbl.add_column("Details")
+    tbl.add_column("Fix Hint")
+    all_ok = True
+    for name, ok, detail, hint in checks:
+        all_ok = all_ok and ok
+        status = "[green]PASS[/green]" if ok else "[red]FAIL[/red]"
+        tbl.add_row(name, status, detail, "" if ok else hint)
+    console.print(tbl)
+    if not all_ok:
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ import type { RequirementResult, WhatIfResponse } from '../types/clausio'
 type ScenarioState = Record<string, number | boolean | string>
 
 export function WhatIfPage() {
-  const { kb, askableSummary, documents, openSourceViewer, pushToast } = useClausio()
+  const { kb, askableSummary, documents, loadingWorkspace, workspaceError, refreshWorkspace, openSourceViewer, pushToast } = useClausio()
   const [goalPred, setGoalPred] = useState('')
   const [targetOutcome, setTargetOutcome] = useState('yes')
   const [scenario, setScenario] = useState<ScenarioState>({})
@@ -125,6 +125,25 @@ export function WhatIfPage() {
     if ((kb || askableSummary) && documents.length > 0 && goalPred) void runSimulation()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kb, askableSummary, documents.length, goalPred])
+
+  if (loadingWorkspace && documents.length === 0) {
+    return <Skeleton className="h-72" />
+  }
+
+  if (workspaceError && documents.length === 0) {
+    return (
+      <EmptyState
+        icon={<FlaskConical className="h-5 w-5" />}
+        title="Workspace sync error"
+        description={workspaceError}
+        action={
+          <Button variant="secondary" onClick={() => void refreshWorkspace()}>
+            Retry Sync
+          </Button>
+        }
+      />
+    )
+  }
 
   if (documents.length === 0 || goalOptions.length === 0) {
     return (

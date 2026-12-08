@@ -85,22 +85,49 @@ def _set_session_cookie(response: Response, user: UserRecord, secret_key: str) -
 
 @router.get("/auth/status")
 def auth_status(request: Request) -> dict[str, Any]:
-    """Return current session authentication state, OAuth/SMTP availability, and sync revision."""
+    """Return current session authentication state, demo mode flag, OAuth/SMTP availability, and sync revision."""
     state = get_app_state(request)
-    user = get_optional_user(request)
     cfg = state.auth_config
+    providers_payload = {
+        "smtp": cfg.smtp.configured,
+        "google": cfg.google.configured,
+        "github": cfg.github.configured,
+        "smtp_configured": cfg.smtp.configured,
+        "google_configured": cfg.google.configured,
+        "github_configured": cfg.github.configured,
+    }
+    if not state.require_auth:
+        return {
+            "demo_mode": True,
+            "require_auth": False,
+            "authenticated": True,
+            "user": {
+                "id": "usr_demo",
+                "email": "demo@clausio.local",
+                "name": "Clausio Demo",
+                "role": "admin",
+                "email_verified": True,
+                "avatar_url": None,
+                "created_at": 0.0,
+                "providers": [],
+            },
+            "bootstrap_admin_required": False,
+            "workspace_revision": state.sync.revision,
+            "kb_version": state.kb.version,
+            "providers": providers_payload,
+        }
+
+    user = get_optional_user(request)
     providers_linked = state.storage.get_user_providers(user.id) if user else []
     return {
+        "demo_mode": False,
+        "require_auth": True,
         "authenticated": user is not None,
         "user": {**user.to_public(), "providers": providers_linked} if user else None,
         "bootstrap_admin_required": state.storage.count_admins() == 0,
         "workspace_revision": state.sync.revision,
         "kb_version": state.kb.version,
-        "providers": {
-            "smtp": cfg.smtp.configured,
-            "google": cfg.google.configured,
-            "github": cfg.github.configured,
-        },
+        "providers": providers_payload,
     }
 
 
@@ -288,7 +315,11 @@ def verify_email_otp(
 
     token = _set_session_cookie(response, user, state.auth_config.secret_key)
     providers = state.storage.get_user_providers(user.id)
-    return {"verified": True, "user": {**user.to_public(), "providers": providers}, "access_token": token}
+    return {
+        "verified": True,
+        "user": {**user.to_public(), "providers": providers},
+        "access_token": token,
+    }
 
 
 @router.post("/auth/password/reset")
@@ -398,7 +429,9 @@ def update_user_role(
     if target is None:
         raise HTTPException(status_code=404, detail="User not found")
     if target.role == "admin" and payload.role == "user" and state.storage.count_admins() <= 1:
-        raise HTTPException(status_code=400, detail="Cannot demote the last remaining administrator")
+        raise HTTPException(
+            status_code=400, detail="Cannot demote the last remaining administrator"
+        )
     if target.id == admin.id and payload.role != "admin":
         raise HTTPException(status_code=400, detail="Cannot demote your own active admin account")
 
@@ -429,7 +462,9 @@ def delete_user_account(
     if target.id == admin.id:
         raise HTTPException(status_code=400, detail="Cannot delete your own active account")
     if target.role == "admin" and state.storage.count_admins() <= 1:
-        raise HTTPException(status_code=400, detail="Cannot delete the last remaining administrator")
+        raise HTTPException(
+            status_code=400, detail="Cannot delete the last remaining administrator"
+        )
 
     state.storage.delete_user(user_id)
     return {"status": "deleted", "user_id": user_id}

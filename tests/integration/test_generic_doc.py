@@ -60,7 +60,9 @@ def test_arbitrary_uploaded_docx_kb_extraction_and_reasoning(tmp_path: Path) -> 
     d.save(docx_path)
 
     with docx_path.open("rb") as fh:
-        up = client.post("/documents", files={"file": ("project_assignment_spec.docx", fh, "text/plain")})
+        up = client.post(
+            "/documents", files={"file": ("project_assignment_spec.docx", fh, "text/plain")}
+        )
     assert up.status_code == 200
     ext = up.json()["extraction"]
     assert ext["facts_count"] >= 8
@@ -85,8 +87,12 @@ def test_arbitrary_uploaded_docx_kb_extraction_and_reasoning(tmp_path: Path) -> 
     for question, expected_verdict, expected_substr in q_cases:
         res = client.post("/ask", json={"question": question}).json()
         card = res["answer_card"]
-        assert card["abstained"] is False, f"Unexpectedly abstained on: {question} ({res['query_text']})"
-        assert card["verdict"] == expected_verdict, f"{question}: {card['verdict']} != {expected_verdict}"
+        assert card["abstained"] is False, (
+            f"Unexpectedly abstained on: {question} ({res['query_text']})"
+        )
+        assert card["verdict"] == expected_verdict, (
+            f"{question}: {card['verdict']} != {expected_verdict}"
+        )
         assert expected_substr.lower() in card["one_line_answer"].lower(), (
             f"{question}: expected {expected_substr!r} in {card['one_line_answer']!r}"
         )
@@ -141,12 +147,16 @@ def test_arbitrary_uploaded_policy_txt_and_warranty_rules(tmp_path: Path) -> Non
         res = client.post("/ask", json={"question": question}).json()
         card = res["answer_card"]
         assert card["abstained"] is False, f"Unexpectedly abstained on: {question}"
-        assert card["verdict"] == expected_verdict, f"{question}: {card['verdict']} != {expected_verdict}"
+        assert card["verdict"] == expected_verdict, (
+            f"{question}: {card['verdict']} != {expected_verdict}"
+        )
         assert expected_substr.lower() in card["one_line_answer"].lower()
         assert len(card["citations"]) >= 1
         assert len(card["proof_trees"]) >= 1
 
     # Out-of-scope query must safely abstain
-    out_of_scope = client.post("/ask", json={"question": "What is the corporate jet parking fee?"}).json()
+    out_of_scope = client.post(
+        "/ask", json={"question": "What is the corporate jet parking fee?"}
+    ).json()
     assert out_of_scope["answer_card"]["abstained"] is True
     assert out_of_scope["answer_card"]["verdict"] == "abstain"

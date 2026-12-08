@@ -232,9 +232,7 @@ _PROHIBITION_RE = re.compile(
 _OBLIGATION_RE = re.compile(
     r"(?i)^(?P<subj>.{3,85}?)\s+(?:must\s+be|shall\s+be|has\s+to\s+be|have\s+to\s+be|is\s+required\s+to|are\s+required\s+to|must\s+submit)\b(?P<rest>.*)$"
 )
-_IF_THEN_RE = re.compile(
-    r"(?i)^if\s+(?P<cond>.{5,120}?)\s+then\s+(?P<effect>.{5,120})\.?$"
-)
+_IF_THEN_RE = re.compile(r"(?i)^if\s+(?P<cond>.{5,120}?)\s+then\s+(?P<effect>.{5,120})\.?$")
 
 
 def _slug(text: str, *, max_words: int = 7) -> str:
@@ -271,7 +269,9 @@ def _extract_generic_clause_items(
         span_text=text,
     )
     structured_match = False
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if len(s.strip()) >= 4] or [text]
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text) if len(s.strip()) >= 4] or [
+        text
+    ]
 
     for sent in sentences:
         sent_prov = Provenance(
@@ -319,9 +319,15 @@ def _extract_generic_clause_items(
             cmp_raw = (m_lim.group("cmp") or "").lower()
             op = (
                 "<="
-                if any(w in cmp_raw or w in sent.lower() for w in ("maximum", "at most", "restrict", "not more than"))
+                if any(
+                    w in cmp_raw or w in sent.lower()
+                    for w in ("maximum", "at most", "restrict", "not more than")
+                )
                 else ">="
-                if any(w in cmp_raw or w in sent.lower() for w in ("minimum", "at least", "not less than"))
+                if any(
+                    w in cmp_raw or w in sent.lower()
+                    for w in ("minimum", "at least", "not less than")
+                )
                 else "=="
             )
             if val is not None and subj != "item":
@@ -384,7 +390,11 @@ def _extract_generic_clause_items(
                 rule = Rule(
                     id=rid,
                     head=PredicateAtom(predicate=eff_slug, args=[Atom("applicable"), Atom("yes")]),
-                    body=[PosLiteral(atom=PredicateAtom(predicate=cond_slug, args=[Atom("applicable")]))],
+                    body=[
+                        PosLiteral(
+                            atom=PredicateAtom(predicate=cond_slug, args=[Atom("applicable")])
+                        )
+                    ],
                     priority=5,
                     kind="defeasible",
                     source=sent_prov,
@@ -460,7 +470,9 @@ def _extract_generic_clause_items(
 def _looks_like_kv_row(cells: list[str], hdrs: list[str]) -> bool:
     """Return True if a 2-col or 4-col header row itself holds Key-Value metadata rather than column names."""
     non_empty = [c for c in cells if c]
-    if len(non_empty) == 2 and not any(w in non_empty[0].lower() for w in ("column", "header", "section", "metric", "item", "sl")):
+    if len(non_empty) == 2 and not any(
+        w in non_empty[0].lower() for w in ("column", "header", "section", "metric", "item", "sl")
+    ):
         return True
     if len(cells) == 4 and all(cells):
         # e.g. ['Course Code', 'AID201A', 'Course Title', 'Artificial Intelligence']
@@ -502,19 +514,14 @@ def _extract_generic_table_items(
 
         # Case A: Clean 4-col key-value row like ['Course Code', 'AID201A', 'Course Title', 'Artificial Intelligence']
         # or 2-col ['Semester/Batch', '3rd /2025']
-        is_key_val_shape = (
-            len(non_empty) == 2
-            or (
-                len(cells) == 4
-                and len(non_empty) == 4
-                and _parse_numeric_token(cells[0]) is None
-                and _parse_numeric_token(cells[2]) is None
-                and len(cells[0]) > 2
-            )
+        is_key_val_shape = len(non_empty) == 2 or (
+            len(cells) == 4
+            and len(non_empty) == 4
+            and _parse_numeric_token(cells[0]) is None
+            and _parse_numeric_token(cells[2]) is None
+            and len(cells[0]) > 2
         )
-        if is_key_val_shape and (
-            len(non_empty_hdrs) <= 1 or len(cells) >= 4
-        ):
+        if is_key_val_shape and (len(non_empty_hdrs) <= 1 or len(cells) >= 4):
             # Look at raw adjacent non-empty pairs or 0->1, 2->3 when 4 cells
             pairs: list[tuple[str, str]] = []
             if len(cells) == 4 and cells[0] and cells[1] and not cells[2] and not cells[3]:
@@ -560,7 +567,9 @@ def _extract_generic_table_items(
 
         # Case B: Multi-column tabular/rubric rows (e.g., ['A', 'Document Processing...', '3'] or header row inside body)
         row_label = max(non_empty, key=len)
-        numeric_vals = [c for c in non_empty if c != row_label and _parse_numeric_token(c) is not None]
+        numeric_vals = [
+            c for c in non_empty if c != row_label and _parse_numeric_token(c) is not None
+        ]
         if numeric_vals:
             val_num = _parse_numeric_token(numeric_vals[0])
             assert val_num is not None
@@ -569,7 +578,9 @@ def _extract_generic_table_items(
                 seen_pairs.add((k_slug, numeric_vals[0]))
                 seq += 1
                 fid = f"FG_{doc_id}_{table.id}_row{r_idx}_{seq}"
-                tbl_slug = _slug(table.title or non_empty_hdrs[0] if non_empty_hdrs else "table", max_words=4)
+                tbl_slug = _slug(
+                    table.title or non_empty_hdrs[0] if non_empty_hdrs else "table", max_words=4
+                )
                 fact = Fact(
                     id=fid,
                     predicate="table_fact",
@@ -744,7 +755,14 @@ def populate_kb_from_items(store: KBStore, items: Sequence[ExtractedItem]) -> No
     for f in facts:
         topic_id = f.predicate
         if (
-            f.predicate in {"document_property", "numeric_limit", "table_fact", "prohibited_action", "mandatory_rule"}
+            f.predicate
+            in {
+                "document_property",
+                "numeric_limit",
+                "table_fact",
+                "prohibited_action",
+                "mandatory_rule",
+            }
             and f.args
             and isinstance(f.args[0], AtomTerm)
         ):
@@ -753,16 +771,16 @@ def populate_kb_from_items(store: KBStore, items: Sequence[ExtractedItem]) -> No
             continue
         if topic_id and topic_id not in store.concepts:
             vtype: Literal["numeric", "string"] = (
-                "numeric"
-                if any(isinstance(a, NumTerm) for a in f.args)
-                else "string"
+                "numeric" if any(isinstance(a, NumTerm) for a in f.args) else "string"
             )
             store.concepts[topic_id] = Concept(
                 id=topic_id,
                 label=topic_id.replace("_", " ").title(),
                 predicate=f.predicate,
                 value_type=vtype,
-                askable=(vtype == "numeric" or f.predicate in {"prohibited_action", "mandatory_rule"}),
+                askable=(
+                    vtype == "numeric" or f.predicate in {"prohibited_action", "mandatory_rule"}
+                ),
             )
     for r in rules:
         pred = r.head.predicate

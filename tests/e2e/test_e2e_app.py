@@ -19,7 +19,9 @@ def test_e2e_upload_reason_whatif_consistency_and_web_bundle(tmp_path: Path) -> 
     assert "Clausio" in html
 
     # 2. Full E2E flow via FastAPI app with empty persistent store & Auth
-    client = TestClient(create_app(preload_corpus=False, db_path=tmp_path / "e2e.db"))
+    client = TestClient(
+        create_app(preload_corpus=False, require_auth=True, db_path=tmp_path / "e2e.db")
+    )
     assert client.get("/documents").status_code == 401
     boot = client.post(
         "/auth/bootstrap-admin",

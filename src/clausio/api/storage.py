@@ -237,7 +237,16 @@ class ClausioStorage:
                 INSERT INTO users (id, email, name, password_hash, role, email_verified, avatar_url, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (uid, norm_email, name.strip() or norm_email.split("@")[0], password_hash, role, int(email_verified), avatar_url, now),
+                (
+                    uid,
+                    norm_email,
+                    name.strip() or norm_email.split("@")[0],
+                    password_hash,
+                    role,
+                    int(email_verified),
+                    avatar_url,
+                    now,
+                ),
             )
             self._conn.commit()
         user = self.get_user_by_id(uid)
@@ -323,7 +332,9 @@ class ClausioStorage:
 
     # ---------- OTP Tokens ----------
 
-    def create_otp(self, *, email: str, purpose: str, code_hash: str, ttl_seconds: int = 600) -> OtpRecord:
+    def create_otp(
+        self, *, email: str, purpose: str, code_hash: str, ttl_seconds: int = 600
+    ) -> OtpRecord:
         norm_email = email.strip().lower()
         oid = f"otp_{uuid.uuid4().hex[:12]}"
         now = time.time()
@@ -369,9 +380,13 @@ class ClausioStorage:
 
     def increment_otp_attempts(self, otp_id: str) -> int:
         with self._lock:
-            self._conn.execute("UPDATE otp_tokens SET attempts = attempts + 1 WHERE id = ?", (otp_id,))
+            self._conn.execute(
+                "UPDATE otp_tokens SET attempts = attempts + 1 WHERE id = ?", (otp_id,)
+            )
             self._conn.commit()
-            row = self._conn.execute("SELECT attempts FROM otp_tokens WHERE id = ?", (otp_id,)).fetchone()
+            row = self._conn.execute(
+                "SELECT attempts FROM otp_tokens WHERE id = ?", (otp_id,)
+            ).fetchone()
             return int(row["attempts"]) if row else 999
 
     def consume_otp(self, otp_id: str) -> None:
@@ -381,7 +396,13 @@ class ClausioStorage:
 
     # ---------- Workspace KB, Docs & Review Persistence ----------
 
-    def save_document(self, doc_id: str, doc_dict: dict[str, Any], ext_dict: dict[str, Any], uploaded_by: str | None) -> None:
+    def save_document(
+        self,
+        doc_id: str,
+        doc_dict: dict[str, Any],
+        ext_dict: dict[str, Any],
+        uploaded_by: str | None,
+    ) -> None:
         with self._lock:
             self._conn.execute(
                 """
@@ -400,7 +421,9 @@ class ClausioStorage:
 
     def load_documents(self) -> list[tuple[dict[str, Any], dict[str, Any]]]:
         with self._lock:
-            rows = self._conn.execute("SELECT doc_json, extraction_json FROM documents ORDER BY updated_at ASC").fetchall()
+            rows = self._conn.execute(
+                "SELECT doc_json, extraction_json FROM documents ORDER BY updated_at ASC"
+            ).fetchall()
             return [(json.loads(r["doc_json"]), json.loads(r["extraction_json"])) for r in rows]
 
     def clear_documents(self) -> None:
@@ -422,7 +445,13 @@ class ClausioStorage:
                 INSERT OR REPLACE INTO kb_state (id, facts_json, rules_json, history_json, kb_version, updated_at)
                 VALUES (1, ?, ?, ?, ?, ?)
                 """,
-                (json.dumps(facts), json.dumps(rules), json.dumps(history), kb_version, time.time()),
+                (
+                    json.dumps(facts),
+                    json.dumps(rules),
+                    json.dumps(history),
+                    kb_version,
+                    time.time(),
+                ),
             )
             self._conn.commit()
 
@@ -478,7 +507,17 @@ class ClausioStorage:
                 INSERT INTO qa_history (id, user_id, session_id, question, verdict, confidence, answer_json, query_text, bookmarked, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                 """,
-                (tid, user_id, session_id, question, verdict, confidence, json.dumps(answer_dict), query_text, now),
+                (
+                    tid,
+                    user_id,
+                    session_id,
+                    question,
+                    verdict,
+                    confidence,
+                    json.dumps(answer_dict),
+                    query_text,
+                    now,
+                ),
             )
             self._conn.commit()
         return {
@@ -600,7 +639,9 @@ class ClausioStorage:
 
     def get_meta(self, key: str, default: Any = None) -> Any:
         with self._lock:
-            row = self._conn.execute("SELECT value_json FROM app_meta WHERE key = ?", (key,)).fetchone()
+            row = self._conn.execute(
+                "SELECT value_json FROM app_meta WHERE key = ?", (key,)
+            ).fetchone()
             if not row:
                 return default
             return json.loads(row["value_json"])

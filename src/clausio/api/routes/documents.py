@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 import tempfile
 from pathlib import Path
 from typing import Annotated
@@ -14,6 +13,8 @@ from clausio.api.schemas import DocumentSummary, DocumentUploadResponse
 from clausio.api.state import AppState
 from clausio.api.storage import UserRecord
 from clausio.ingest import Document
+
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 router = APIRouter(tags=["documents"])
 
@@ -75,9 +76,28 @@ async def upload_document(
     doc_id = Path(filename).stem
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_path = Path(tmpdir) / filename
+        total_bytes = 0
         with tmp_path.open("wb") as out:
-            shutil.copyfileobj(file.file, out)
-        doc, report = state.ingest_and_extract(tmp_path, doc_id=doc_id, uploaded_by=admin.id)
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > MAX_UPLOAD_BYTES:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"File exceeds maximum 20 MB upload limit ({total_bytes} bytes).",
+                    )
+                out.write(chunk)
+        if total_bytes == 0:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+        try:
+            doc, report = state.ingest_and_extract(tmp_path, doc_id=doc_id, uploaded_by=admin.id)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unable to ingest '{filename}': {exc}",
+            ) from exc
 
     return DocumentUploadResponse(
         document=doc,

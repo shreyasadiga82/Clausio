@@ -194,6 +194,8 @@ def test_api_full_endpoint_surface(tmp_path: Path) -> None:
 
     rst = client.post("/workspace/reset")
     assert rst.status_code == 200 and len(client.get("/documents").json()) == 0
+    lds = client.post("/workspace/load-samples")
+    assert lds.status_code == 200 and len(client.get("/documents").json()) == 3
 
 
 def test_cli_extract_ask_explain_and_eval() -> None:
@@ -226,3 +228,7 @@ def test_cli_extract_ask_explain_and_eval() -> None:
     r_con = runner.invoke(app=cli_app, args=["consistency"])
     assert r_con.exit_code == 0
     assert "Consistency Report" in r_con.stdout
+
+    r_doc = runner.invoke(app=cli_app, args=["doctor"])
+    assert r_doc.exit_code == 0
+    assert "Clausio Doctor Self-Check" in r_doc.stdout

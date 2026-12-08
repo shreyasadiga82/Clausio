@@ -41,7 +41,9 @@ def verify_password(password: str, stored_hash: str | None) -> bool:
         expected = base64.b64decode(parts[2])
     except Exception:
         return False
-    actual = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=len(expected))
+    actual = hashlib.scrypt(
+        password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1, dklen=len(expected)
+    )
     return hmac.compare_digest(actual, expected)
 
 
@@ -66,9 +68,9 @@ def sign_session_token(
     """Create a signed URL-safe token encoding user id, role, and expiry."""
     now = int(time.time())
     payload = {"sub": user_id, "role": role, "iat": now, "exp": now + ttl_seconds}
-    raw = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8")).rstrip(
-        b"="
-    )
+    raw = base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    ).rstrip(b"=")
     sig = hmac.new(secret_key.encode("utf-8"), raw, hashlib.sha256).digest()
     sig_b64 = base64.urlsafe_b64encode(sig).rstrip(b"=")
     return f"{raw.decode('ascii')}.{sig_b64.decode('ascii')}"

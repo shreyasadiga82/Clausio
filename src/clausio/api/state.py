@@ -101,7 +101,9 @@ class AppState:
     ) -> None:
         self.require_auth = require_auth
         self.auth_config = AuthConfig.from_env(
-            db_path_override=Path(db_path) if isinstance(db_path, (Path, str)) and str(db_path) != ":memory:" else None
+            db_path_override=Path(db_path)
+            if isinstance(db_path, (Path, str)) and str(db_path) != ":memory:"
+            else None
         )
         effective_db: Path | str = db_path if db_path is not None else self.auth_config.db_path
         self.storage = ClausioStorage(effective_db)
@@ -133,7 +135,8 @@ class AppState:
         self.sync = SyncBroker(initial_revision=stored_rev)
 
         self._restore_from_storage()
-        if preload_corpus and not self.documents:
+        explicit_reset = bool(self.storage.get_meta("workspace_explicitly_reset", False))
+        if preload_corpus and not self.documents and not explicit_reset:
             self._bootstrap_corpus()
 
     @property
@@ -251,6 +254,7 @@ class AppState:
         self.sessions.clear()
         self.storage.clear_documents()
         self.storage.clear_review_items()
+        self.storage.set_meta("workspace_explicitly_reset", True)
         self.persist_kb_and_sync(
             "workspace",
             "Workspace reset to empty KB",
@@ -259,8 +263,33 @@ class AppState:
             actor_role="admin",
         )
 
+    def load_sample_corpus(self, *, actor_id: str | None = None) -> dict[str, int]:
+        """Reset current workspace and load the three bundled sample corpus documents."""
+        self.kb = KBStore()
+        self.documents.clear()
+        self.extraction_reports.clear()
+        self.review_queue = ReviewQueue()
+        self.sessions.clear()
+        self.storage.clear_documents()
+        self.storage.clear_review_items()
+        self.storage.set_meta("workspace_explicitly_reset", False)
+        self._bootstrap_corpus()
+        self.persist_kb_and_sync(
+            "workspace",
+            f"Loaded {len(self.documents)} sample corpus documents ({len(self.kb.rules)} rules)",
+            route="/upload",
+            actor_id=actor_id,
+            actor_role="admin",
+        )
+        return {
+            "documents": len(self.documents),
+            "rules": len(self.kb.rules),
+            "facts": len(self.kb.facts),
+            "kb_version": self.kb.version,
+        }
+
     def _bootstrap_corpus(self) -> None:
-        """Internal corpus loader used ONLY by explicit tests/CLI eval (never on production boot)."""
+        """Load the bundled three-document sample corpus and curated rules when Demo Mode boots or samples are loaded."""
         for c in self.ontology.concepts.values():
             self.kb.concepts[c.id] = c
         corpus_dir = ROOT / "data" / "corpus"

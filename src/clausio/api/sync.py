@@ -58,7 +58,9 @@ class SyncBroker:
             if loop.is_closed():
                 continue
 
-            def _put(target_q: asyncio.Queue[dict[str, Any]] = q, payload: dict[str, Any] = event) -> None:
+            def _put(
+                target_q: asyncio.Queue[dict[str, Any]] = q, payload: dict[str, Any] = event
+            ) -> None:
                 if target_q.full():
                     with contextlib.suppress(asyncio.QueueEmpty):
                         target_q.get_nowait()

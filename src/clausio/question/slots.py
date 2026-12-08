@@ -183,7 +183,9 @@ def _token_overlap(q_stems: list[str], target_tokens: list[str]) -> tuple[int, i
     for qs in q_stems:
         if qs in t_stems:
             exact += 1
-        elif len(qs) >= 5 and any(len(ts) >= 5 and damerau_levenshtein(qs, ts) <= 1 for ts in t_stems):
+        elif len(qs) >= 5 and any(
+            len(ts) >= 5 and damerau_levenshtein(qs, ts) <= 1 for ts in t_stems
+        ):
             fuzzy += 1
     return exact, fuzzy
 
@@ -196,20 +198,40 @@ def _match_generic_kb_goal(
     """Match arbitrary document facts/rules in KB via deterministic keyword/key overlap (zero NLP/RAG)."""
     if kb is None or (not kb.facts and not kb.rules):
         return None
-    q_terms = [
-        _det_stem(t) for t in tokens if len(t) >= 2 and t not in _GENERIC_TOPIC_STOPS
-    ]
+    q_terms = [_det_stem(t) for t in tokens if len(t) >= 2 and t not in _GENERIC_TOPIC_STOPS]
     if not q_terms:
         return None
 
     q_lower = raw_question.lower()
     is_polar_modal = any(
         w in q_lower
-        for w in ("allowed", "permitted", "prohibited", "forbidden", "used", "can ", "are ", "must ", "required")
+        for w in (
+            "allowed",
+            "permitted",
+            "prohibited",
+            "forbidden",
+            "used",
+            "can ",
+            "are ",
+            "must ",
+            "required",
+        )
     )
     is_numeric_q = any(
         w in q_lower
-        for w in ("how many", "maximum", "minimum", "max ", "min ", "marks", "pages", "score", "fee", "limit", "restrict")
+        for w in (
+            "how many",
+            "maximum",
+            "minimum",
+            "max ",
+            "min ",
+            "marks",
+            "pages",
+            "score",
+            "fee",
+            "limit",
+            "restrict",
+        )
     )
 
     best_score = 0.0
@@ -229,9 +251,7 @@ def _match_generic_kb_goal(
 
         span_src = f.source.span_text
         if not span_src:
-            span_src = " ".join(
-                str(a.value) for a in f.args if isinstance(a, (AtomTerm, StrTerm))
-            )
+            span_src = " ".join(str(a.value) for a in f.args if isinstance(a, (AtomTerm, StrTerm)))
         span_parts = [
             p
             for p in re.findall(r"[a-z0-9]+", span_src.lower())
@@ -294,7 +314,9 @@ def _match_generic_kb_goal(
                 args=[best_fact.args[0], best_fact.args[1], Var("X")],
             )
         else:
-            tail_vars = [Var(f"X{i}" if i > 1 else "X") for i in range(1, max(2, len(best_fact.args)))]
+            tail_vars = [
+                Var(f"X{i}" if i > 1 else "X") for i in range(1, max(2, len(best_fact.args)))
+            ]
             g = PredicateAtom(
                 predicate=best_fact.predicate,
                 args=[best_fact.args[0], *tail_vars],
@@ -850,7 +872,11 @@ def compile_question(
             g_pred = _concept_predicate(g_cid, ontology)
             goal = _build_goal_for_predicate(g_pred, subject, kb)
 
-    if goal is None and "unmapped_qualifier" not in missing_slots and "unmapped_wh_target" not in missing_slots:
+    if (
+        goal is None
+        and "unmapped_qualifier" not in missing_slots
+        and "unmapped_wh_target" not in missing_slots
+    ):
         generic_hit = _match_generic_kb_goal(norm.tokens, question_text, kb)
         if generic_hit is not None:
             goal, _g_pred, extra_matches = generic_hit

@@ -25,7 +25,7 @@ const BASE_URL = (import.meta.env.VITE_API_BASE as string | undefined) ?? ''
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE_URL}${path}`, {
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     ...init,
   })
   if (!res.ok) {
@@ -136,6 +136,11 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   resetWorkspace: () => requestJson<{ status: string; kb_version: number }>('/workspace/reset', { method: 'POST' }),
+  loadSamples: () =>
+    requestJson<{ status: string; documents: number; rules: number; facts: number; kb_version: number }>(
+      '/workspace/load-samples',
+      { method: 'POST' },
+    ),
   getHistory: (limit = 100) => requestJson<QAHistoryItem[]>(`/history?limit=${limit}`),
   toggleHistoryBookmark: (turnId: string) =>
     requestJson<{ id: string; bookmarked: boolean }>(`/history/${encodeURIComponent(turnId)}/bookmark`, {

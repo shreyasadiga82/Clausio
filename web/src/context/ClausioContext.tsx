@@ -43,6 +43,7 @@ interface ClausioContextValue {
   density: DensityMode
   setDensity: (d: DensityMode) => void
   authStatus: AuthStatus | null
+  demoMode: boolean
   currentUser: AuthUser | null
   isAdmin: boolean
   loadingAuth: boolean
@@ -103,7 +104,8 @@ export function ClausioProvider({ children }: { children: ReactNode }) {
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false)
 
   const currentUser = authStatus?.authenticated ? authStatus.user : null
-  const isAdmin = currentUser?.role === 'admin'
+  const demoMode = Boolean(authStatus?.demo_mode ?? (authStatus && authStatus.require_auth === false))
+  const isAdmin = demoMode || currentUser?.role === 'admin'
   const lastRevRef = useRef<number>(0)
 
   useEffect(() => {
@@ -205,7 +207,9 @@ export function ClausioProvider({ children }: { children: ReactNode }) {
           setSyncRevision(askable.sync_revision)
         }
       } catch (err) {
-        setWorkspaceError(err instanceof Error ? err.message : 'Failed to sync workspace')
+        const msg = err instanceof Error ? err.message : 'Failed to sync workspace'
+        console.error('[Clausio] refreshWorkspace error:', msg, err)
+        setWorkspaceError(msg)
       } finally {
         if (!silent) setLoadingWorkspace(false)
       }
@@ -308,6 +312,7 @@ export function ClausioProvider({ children }: { children: ReactNode }) {
       density,
       setDensity,
       authStatus,
+      demoMode,
       currentUser,
       isAdmin,
       loadingAuth,
@@ -343,6 +348,7 @@ export function ClausioProvider({ children }: { children: ReactNode }) {
       density,
       setDensity,
       authStatus,
+      demoMode,
       currentUser,
       isAdmin,
       loadingAuth,

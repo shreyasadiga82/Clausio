@@ -51,7 +51,7 @@ def test_playwright_auth_rbac_sync_and_screens(tmp_path: Path) -> None:
 
     api_port = 8019
     web_port = 5179
-    api_env = {**os.environ, "CLAUSIO_DB_PATH": str(db_file)}
+    api_env = {**os.environ, "CLAUSIO_DB_PATH": str(db_file), "CLAUSIO_AUTH": "on"}
     api_proc = subprocess.Popen(
         [
             sys.executable,
@@ -180,7 +180,13 @@ def test_playwright_auth_rbac_sync_and_screens(tmp_path: Path) -> None:
 
             page.wait_for_selector("text=User Portal", timeout=10000)
             nav_text = page.locator("aside nav").inner_text()
-            for admin_item in ("Knowledge Base", "Rule Studio", "Users & Roles", "Evaluation", "Upload Docs"):
+            for admin_item in (
+                "Knowledge Base",
+                "Rule Studio",
+                "Users & Roles",
+                "Evaluation",
+                "Upload Docs",
+            ):
                 assert admin_item not in nav_text, f"Admin link exposed to user: {admin_item}"
             for user_item in ("Home", "Ask & Verify", "What-If Simulator", "My History", "Account"):
                 assert user_item in nav_text, f"User nav missing: {user_item}"

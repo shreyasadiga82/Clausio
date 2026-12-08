@@ -30,6 +30,7 @@ import {
   YAxis,
 } from 'recharts'
 import type { RouteKey } from '../components/CommandPalette'
+import { api } from '../api/client'
 import { CytoscapeKBGraph } from '../components/CytoscapeKBGraph'
 import { HeroScene3D, StaggerGroup, StaggerItem } from '../components/ui/Motion3D'
 import { EmptyState, ErrorState, Skeleton } from '../components/ui/Overlays'
@@ -52,6 +53,7 @@ export function HomePage({
 }) {
   const {
     isAdmin,
+    demoMode,
     documents,
     kb,
     askableSummary,
@@ -130,14 +132,27 @@ export function HomePage({
         title={isAdmin ? 'Workspace has no documents yet' : 'Waiting for workspace documents'}
         description={
           isAdmin
-            ? 'Clausio starts clean with zero demo data. Upload rule-heavy DOCX, PDF, or TXT policy documents to build the synced Knowledge Base.'
+            ? 'Upload rule-heavy DOCX, PDF, or TXT policy documents to build the synced Knowledge Base, or load the bundled sample corpus.'
             : 'An administrator has not published regulatory documents to this workspace yet. This portal will sync automatically as soon as documents are ingested.'
         }
         action={
           isAdmin ? (
-            <Button variant="primary" onClick={() => onNavigate('upload')}>
-              Upload Documents
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <Button variant="primary" onClick={() => onNavigate('upload')}>
+                Upload Documents
+              </Button>
+              {demoMode && (
+                <Button
+                  variant="secondary"
+                  onClick={async () => {
+                    await api.loadSamples()
+                    await refreshWorkspace()
+                  }}
+                >
+                  Load Samples
+                </Button>
+              )}
+            </div>
           ) : (
             <Button variant="secondary" onClick={() => void refreshWorkspace()}>
               Check Sync Status

@@ -292,6 +292,17 @@ def reset_workspace(
     return {"status": "reset", "kb_version": state.kb.version}
 
 
+@router.post("/workspace/load-samples")
+def load_sample_workspace(
+    request: Request,
+    admin: Annotated[UserRecord, Depends(require_admin)],
+) -> dict[str, Any]:
+    """Load the bundled sample regulatory corpus into the workspace."""
+    state = _state(request)
+    stats = state.load_sample_corpus(actor_id=admin.id)
+    return {"status": "loaded", **stats}
+
+
 @router.post("/review/{item_id}", response_model=ReviewActionResponse)
 def review_extracted_item(
     item_id: str,

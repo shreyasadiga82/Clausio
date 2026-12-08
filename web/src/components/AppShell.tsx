@@ -66,6 +66,7 @@ export function AppShell({
   const {
     currentUser,
     isAdmin,
+    demoMode,
     logout,
     documents,
     selectedDocId,
@@ -82,7 +83,11 @@ export function AppShell({
 
   const reduced = useReducedMotion()
   const [collapsed, setCollapsed] = useState(false)
-  const navItems = isAdmin ? ADMIN_NAV_ITEMS : USER_NAV_ITEMS
+  const navItems = demoMode
+    ? ADMIN_NAV_ITEMS.filter((it) => it.id !== 'users')
+    : isAdmin
+      ? ADMIN_NAV_ITEMS
+      : USER_NAV_ITEMS
 
   // Global keyboard shortcuts: Cmd/Ctrl+K, '/', '?', and 'G + key' navigation
   useEffect(() => {
@@ -140,8 +145,7 @@ export function AppShell({
           h: 'home',
           a: 'ask',
           w: 'whatif',
-          m: 'history',
-          p: 'account',
+          ...(demoMode ? {} : { m: 'history', p: 'account' }),
         }
         const adminMap: Record<string, RouteKey> = {
           k: 'kb',
@@ -149,7 +153,7 @@ export function AppShell({
           c: 'consistency',
           e: 'eval',
           u: 'upload',
-          n: 'users',
+          ...(demoMode ? {} : { n: 'users' }),
           s: 'settings',
         }
         const targetRoute = baseMap[k] ?? (isAdmin ? adminMap[k] : undefined)
@@ -164,7 +168,7 @@ export function AppShell({
       window.removeEventListener('keydown', onKeyDown)
       window.clearTimeout(gTimer)
     }
-  }, [onNavigate, setCommandOpen, setShortcutsOpen, isAdmin])
+  }, [onNavigate, setCommandOpen, setShortcutsOpen, demoMode, isAdmin])
 
   const docOptions = [
     { value: 'all', label: `All documents (${documents.length})` },
@@ -210,7 +214,7 @@ export function AppShell({
                     Clausio
                   </span>
                   <span className="block font-mono text-[10px] uppercase tracking-wider text-[var(--accent)]">
-                    {isAdmin ? 'Admin Studio' : 'User Portal'}
+                    {demoMode ? 'Demo Workspace' : isAdmin ? 'Admin Studio' : 'User Portal'}
                   </span>
                 </div>
               )}
@@ -287,23 +291,25 @@ export function AppShell({
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={() => onNavigate('account')}
-                className="flex w-full items-center justify-between rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-2 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-[12px] font-medium text-[var(--text-1)]">
-                    {currentUser?.name}
-                  </p>
-                  <p className="truncate font-mono text-[10px] text-[var(--text-3)]">
-                    {currentUser?.email}
-                  </p>
-                </div>
-                <Badge tone={isAdmin ? 'accent' : 'info'}>
-                  {isAdmin ? 'Admin' : 'User'}
-                </Badge>
-              </button>
+              {!demoMode && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('account')}
+                  className="flex w-full items-center justify-between rounded-[8px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-2 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[12px] font-medium text-[var(--text-1)]">
+                      {currentUser?.name}
+                    </p>
+                    <p className="truncate font-mono text-[10px] text-[var(--text-3)]">
+                      {currentUser?.email}
+                    </p>
+                  </div>
+                  <Badge tone={isAdmin ? 'accent' : 'info'}>
+                    {isAdmin ? 'Admin' : 'User'}
+                  </Badge>
+                </button>
+              )}
 
               <div className="flex items-center justify-between px-1 font-mono text-[11px] text-[var(--text-3)]">
                 <span className="inline-flex items-center gap-1.5 text-[var(--text-2)]">
@@ -314,16 +320,18 @@ export function AppShell({
                   />
                   {liveSynced ? `Synced · rev v${syncRevision}` : 'Syncing…'}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void logout()}
-                  aria-label="Sign out"
-                  title="Sign out"
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[var(--text-3)] hover:bg-[var(--surface-2)] hover:text-[var(--danger)] cursor-pointer"
-                >
-                  <LogOut className="h-3 w-3" />
-                  Out
-                </button>
+                {!demoMode && (
+                  <button
+                    type="button"
+                    onClick={() => void logout()}
+                    aria-label="Sign out"
+                    title="Sign out"
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[var(--text-3)] hover:bg-[var(--surface-2)] hover:text-[var(--danger)] cursor-pointer"
+                  >
+                    <LogOut className="h-3 w-3" />
+                    Out
+                  </button>
+                )}
               </div>
             </>
           ) : (
@@ -334,15 +342,17 @@ export function AppShell({
                   liveSynced ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
                 }`}
               />
-              <button
-                type="button"
-                onClick={() => void logout()}
-                title="Sign out"
-                aria-label="Sign out"
-                className="rounded p-1 text-[var(--text-3)] hover:text-[var(--danger)] cursor-pointer"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-              </button>
+              {!demoMode && (
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className="rounded p-1 text-[var(--text-3)] hover:text-[var(--danger)] cursor-pointer"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -392,14 +402,16 @@ export function AppShell({
               </span>
               rev v{syncRevision} · KB v{kbVersion}
             </Badge>
-            <button
-              type="button"
-              onClick={() => onNavigate('account')}
-              className="hidden lg:inline-flex items-center gap-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-2)] hover:border-[var(--border-strong)] hover:text-[var(--text-1)] cursor-pointer btn-3d-secondary"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
-              <span>{currentUser?.name}</span>
-            </button>
+            {!demoMode && (
+              <button
+                type="button"
+                onClick={() => onNavigate('account')}
+                className="hidden lg:inline-flex items-center gap-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-2)] hover:border-[var(--border-strong)] hover:text-[var(--text-1)] cursor-pointer btn-3d-secondary"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>{currentUser?.name}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShortcutsOpen(true)}
@@ -431,11 +443,13 @@ export function AppShell({
             ['/', 'Focus Ask input box'],
             ['?', 'Open this shortcuts reference'],
             ['G then H / A / W', 'Home / Ask / What-If'],
-            ['G then M / P', 'My History / Account & Security'],
+            ...(!demoMode ? [['G then M / P', 'My History / Account & Security']] : []),
             ...(isAdmin
               ? [
                   ['G then K / R / C', 'Knowledge Base / Rule Studio / Consistency'],
-                  ['G then E / U / N / S', 'Evaluation / Upload / Users / Settings'],
+                  demoMode
+                    ? ['G then E / U / S', 'Evaluation / Upload / Settings']
+                    : ['G then E / U / N / S', 'Evaluation / Upload / Users / Settings'],
                 ]
               : []),
           ].map(([keys, desc]) => (

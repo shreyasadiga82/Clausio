@@ -1,16 +1,38 @@
-PYTHON := .venv/Scripts/python
-PIP := .venv/Scripts/pip
-PYTEST := .venv/Scripts/pytest
-RUFF := .venv/Scripts/ruff
-MYPY := .venv/Scripts/mypy
-UVICORN := .venv/Scripts/uvicorn
+ifeq ($(OS),Windows_NT)
+	VENV_BIN := .venv/Scripts
+	PY := .venv/Scripts/python.exe
+	START_DEMO := powershell -ExecutionPolicy Bypass -File start.ps1
+else
+	VENV_BIN := .venv/bin
+	PY := .venv/bin/python
+	START_DEMO := bash start.sh
+endif
 
-.PHONY: setup test lint run-api run-web eval
+PIP := $(VENV_BIN)/pip
+PYTEST := $(VENV_BIN)/pytest
+RUFF := $(VENV_BIN)/ruff
+MYPY := $(VENV_BIN)/mypy
+UVICORN := $(VENV_BIN)/uvicorn
+CLAUSIO := $(VENV_BIN)/clausio
+
+.PHONY: setup build-web demo smoke doctor test lint eval run-api run-web
 
 setup:
 	python -m venv .venv
-	$(PIP) install -e ".[dev,llm]"
-	cd web && npm install
+	$(PIP) install -e ".[dev]"
+	cd web && npm ci && npm run build
+
+build-web:
+	cd web && npm run build
+
+demo:
+	$(START_DEMO)
+
+doctor:
+	$(CLAUSIO) doctor
+
+smoke:
+	$(PYTEST) tests/e2e/test_smoke_demo.py -v
 
 test:
 	$(PYTEST) --cov=clausio --cov-report=term-missing
@@ -28,4 +50,4 @@ run-web:
 	cd web && npm run dev
 
 eval:
-	$(PYTHON) -m eval.run_eval
+	$(PY) -m eval.run_eval

@@ -333,6 +333,8 @@ export interface AuthProvidersStatus {
 }
 
 export interface AuthStatus {
+  demo_mode?: boolean
+  require_auth?: boolean
   authenticated: boolean
   bootstrap_admin_required: boolean
   user: AuthUser | null

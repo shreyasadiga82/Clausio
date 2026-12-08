@@ -1,6 +1,6 @@
 param(
-    [int]$ApiPort = 8000,
-    [int]$WebPort = 5173,
+    [int]$Port = 8000,
+    [switch]$Rebuild,
     [switch]$NoBrowser
 )
 
@@ -10,6 +10,7 @@ $Root = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 $VenvPython = Join-Path $Root ".venv\Scripts\python.exe"
 $WebDir = Join-Path $Root "web"
 $NodeModules = Join-Path $WebDir "node_modules"
+$WebDistIndex = Join-Path $WebDir "dist\index.html"
 
 if (-not (Test-Path $VenvPython)) {
     Write-Host "[clausio] Creating Python virtual environment in .venv..." -ForegroundColor Cyan
@@ -17,11 +18,28 @@ if (-not (Test-Path $VenvPython)) {
     & $VenvPython -m pip install -e (Join-Path $Root ".[dev]")
 }
 
+$NpmCmd = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { "npm.cmd" } else { "npm" }
+
 if (-not (Test-Path $NodeModules)) {
-    Write-Host "[clausio] Installing web dependencies (npm install)..." -ForegroundColor Cyan
+    Write-Host "[clausio] Installing web dependencies (npm ci)..." -ForegroundColor Cyan
     Push-Location $WebDir
     try {
-        npm install
+        if (Test-Path (Join-Path $WebDir "package-lock.json")) {
+            & $NpmCmd ci
+        } else {
+            & $NpmCmd install
+        }
+    }
+    finally {
+        Pop-Location
+    }
+}
+
+if ($Rebuild -or -not (Test-Path $WebDistIndex)) {
+    Write-Host "[clausio] Building production web bundle (web/dist)..." -ForegroundColor Cyan
+    Push-Location $WebDir
+    try {
+        & $NpmCmd run build
     }
     finally {
         Pop-Location
@@ -29,37 +47,33 @@ if (-not (Test-Path $NodeModules)) {
 }
 
 $ApiProc = $null
-$WebProc = $null
 
-function Stop-ClausioProcesses {
-    if ($script:WebProc -and -not $script:WebProc.HasExited) {
-        Write-Host "`n[clausio] Stopping frontend server (PID $($script:WebProc.Id))..." -ForegroundColor Yellow
-        Stop-Process -Id $script:WebProc.Id -Force -ErrorAction SilentlyContinue
-    }
+function Stop-ClausioServer {
     if ($script:ApiProc -and -not $script:ApiProc.HasExited) {
-        Write-Host "[clausio] Stopping backend API server (PID $($script:ApiProc.Id))..." -ForegroundColor Yellow
+        Write-Host "`n[clausio] Stopping Clausio server (PID $($script:ApiProc.Id))..." -ForegroundColor Yellow
         Stop-Process -Id $script:ApiProc.Id -Force -ErrorAction SilentlyContinue
     }
 }
 
 try {
-    Write-Host "[clausio] Starting FastAPI backend on http://127.0.0.1:$ApiPort ..." -ForegroundColor Green
+    Write-Host "[clausio] Starting Clausio Demo Mode (single port) on http://127.0.0.1:$Port ..." -ForegroundColor Green
     $ApiProc = Start-Process `
         -FilePath $VenvPython `
-        -ArgumentList @("-m", "uvicorn", "clausio.api.main:app", "--host", "127.0.0.1", "--port", "$ApiPort") `
+        -ArgumentList @("-m", "uvicorn", "clausio.api.main:app", "--host", "127.0.0.1", "--port", "$Port") `
         -WorkingDirectory $Root `
         -NoNewWindow `
         -PassThru
 
-    $HealthUrl = "http://127.0.0.1:$ApiPort/health"
+    $HealthUrl = "http://127.0.0.1:$Port/health"
     $Ready = $false
-    for ($i = 0; $i -lt 50; $i++) {
+    $Resp = $null
+    for ($i = 0; $i -lt 60; $i++) {
         if ($ApiProc.HasExited) {
-            throw "Backend exited prematurely with code $($ApiProc.ExitCode)."
+            throw "Server exited prematurely with code $($ApiProc.ExitCode)."
         }
         try {
-            $resp = Invoke-RestMethod -Uri $HealthUrl -Method Get -TimeoutSec 2
-            if ($resp.status -eq "ok") {
+            $Resp = Invoke-RestMethod -Uri $HealthUrl -Method Get -TimeoutSec 2
+            if ($Resp.status -eq "ok") {
                 $Ready = $true
                 break
             }
@@ -70,38 +84,27 @@ try {
     }
 
     if (-not $Ready) {
-        throw "Timed out waiting for backend health check at $HealthUrl"
+        throw "Timed out waiting for health check at $HealthUrl"
     }
 
-    Write-Host "[clausio] Backend ready (docs: $($resp.documents), rules: $($resp.rules), facts: $($resp.facts))." -ForegroundColor Green
-    Write-Host "[clausio] Starting Vite web UI on http://127.0.0.1:$WebPort ..." -ForegroundColor Green
-
-    $NpmCmd = if (Get-Command npm.cmd -ErrorAction SilentlyContinue) { "npm.cmd" } else { "npm" }
-    $WebProc = Start-Process `
-        -FilePath $NpmCmd `
-        -ArgumentList @("run", "dev", "--", "--host", "127.0.0.1", "--port", "$WebPort") `
-        -WorkingDirectory $WebDir `
-        -NoNewWindow `
-        -PassThru
-
-    Start-Sleep -Seconds 2
-    $UiUrl = "http://127.0.0.1:$WebPort"
+    $AppUrl = "http://127.0.0.1:$Port"
     Write-Host ""
     Write-Host "==========================================================" -ForegroundColor Cyan
-    Write-Host " Clausio is running (LLM: OFF by default)" -ForegroundColor Cyan
-    Write-Host "   Web UI:   $UiUrl" -ForegroundColor White
-    Write-Host "   API Docs: http://127.0.0.1:$ApiPort/docs" -ForegroundColor White
-    Write-Host " Press Ctrl+C to stop both servers cleanly." -ForegroundColor Gray
+    Write-Host " Clausio is ready (Demo Mode: $($Resp.demo_mode) | LLM: OFF)" -ForegroundColor Cyan
+    Write-Host "   Documents: $($Resp.documents) | Rules: $($Resp.rules) | Facts: $($Resp.facts)" -ForegroundColor White
+    Write-Host "   App UI:    $AppUrl" -ForegroundColor White
+    Write-Host "   API Docs:  $AppUrl/docs" -ForegroundColor White
+    Write-Host " Press Ctrl+C to stop cleanly." -ForegroundColor Gray
     Write-Host "==========================================================" -ForegroundColor Cyan
 
     if (-not $NoBrowser) {
-        Start-Process $UiUrl | Out-Null
+        Start-Process $AppUrl | Out-Null
     }
 
-    while (-not $ApiProc.HasExited -and -not $WebProc.HasExited) {
+    while (-not $ApiProc.HasExited) {
         Start-Sleep -Milliseconds 500
     }
 }
 finally {
-    Stop-ClausioProcesses
+    Stop-ClausioServer
 }
