@@ -18,7 +18,7 @@ from clausio.infer.terms import (
     to_rt_atom,
     to_rt_term,
 )
-from clausio.infer.unify import Subst, apply_subst_atom, rename_rule, unify_atoms
+from clausio.infer.unify import Subst, apply_subst, apply_subst_atom, rename_rule, unify_atoms
 from clausio.kb.dsl import format_literal
 from clausio.kb.ontology import Ontology
 from clausio.kb.schema import (
@@ -92,10 +92,18 @@ def explain_why_not(
     defeat_map = {d.defeated_rule_id: d for d in defeat_recs}
 
     # Inspect every candidate rule whose head unifies with goal
+    # (or shares predicate + subject when goal asks a polar "yes" outcome like Grace/Probation variants)
+    allow_outcome_variants = (
+        len(rt_goal.args) >= 2 and getattr(rt_goal.args[-1], "value", None) == "yes"
+    )
     rules = kb.query_rules(head_predicate=goal.predicate)
     for rule in rules:
         rt_head, renamed_body = rename_rule(rule, 9999)
         h_sub = unify_atoms(rt_goal, rt_head, {})
+        if h_sub is None and allow_outcome_variants and len(rt_head.args) >= 2:
+            head_out = str(getattr(rt_head.args[-1], "value", "")).lower()
+            if not head_out.startswith("no") and head_out not in {"denied", "false"}:
+                h_sub = unify_atoms(broad_goal, rt_head, {})
         if h_sub is None:
             continue
 
@@ -161,9 +169,14 @@ def explain_why_not(
                             f"NOT {format_rt_atom(apply_subst_atom(to_rt_atom(lit.atom), st0))}"
                         )
                     elif isinstance(lit, CompareLiteral):
-                        l_s = format_rt_term(to_rt_term(lit.left))
-                        r_s = format_rt_term(to_rt_term(lit.right))
+                        l_s = format_rt_term(apply_subst(to_rt_term(lit.left), st0))
+                        r_s = format_rt_term(apply_subst(to_rt_term(lit.right), st0))
                         best_fail_desc = f"{l_s} {lit.op} {r_s}"
+                    elif isinstance(lit, BetweenLiteral):
+                        v_s = format_rt_term(apply_subst(to_rt_term(lit.value), st0))
+                        lo_s = format_rt_term(apply_subst(to_rt_term(lit.low), st0))
+                        hi_s = format_rt_term(apply_subst(to_rt_term(lit.high), st0))
+                        best_fail_desc = f"{v_s} between {lo_s} and {hi_s}"
                     else:
                         best_fail_desc = format_literal(lit)
                 else:
@@ -211,4 +224,22 @@ def explain_why_not(
             )
         )
 
+    extra_pred_set = {f.predicate for f in extra_facts if f.predicate != "student"}
+
+    def _reason_rank(item: RuleFailureReason) -> tuple[int, int, int]:
+        if item.status == "defeated":
+            return (0, 0, -item.rule_priority)
+        fp = item.failing_premise or ""
+        uses_user_op = 1 if any(op in fp for op in ("<", ">", "==", "!=", "between")) else 0
+        uses_user_pred = 1 if any(p in fp for p in extra_pred_set) else 0
+        # Prefer rules whose failure involves bound scenario comparison or deepest partial match
+        depth_hint = 0
+        m_idx = item.explanation.find("premise #")
+        if m_idx >= 0:
+            tail = item.explanation[m_idx + 9 :].split(":", 1)[0].strip()
+            if tail.isdigit():
+                depth_hint = int(tail)
+        return (1, -(uses_user_op * 10 + depth_hint * 8 + uses_user_pred * 3), -item.rule_priority)
+
+    reasons.sort(key=_reason_rank)
     return WhyNotReport(goal=goal_str, proved=False, reasons=reasons)

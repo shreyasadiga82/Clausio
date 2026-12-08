@@ -39,6 +39,26 @@ def _generate_synonyms(predicate_id: str) -> list[str]:
         syns.add(spaced[:-1])
     elif len(spaced) > 2:
         syns.add(f"{spaced}s")
+    parts = [p for p in predicate_id.lower().split("_") if p]
+    if len(parts) >= 2 and parts[-1] in {
+        "bracket",
+        "tier",
+        "level",
+        "threshold",
+        "cap",
+        "limit",
+        "eligible",
+        "approved",
+        "months",
+        "days",
+    }:
+        stem = " ".join(parts[:-1])
+        if len(stem) >= 4:
+            syns.add(stem)
+        if parts[-1] in {"approved", "required", "exempted"} and len(stem) >= 4:
+            syns.add(f"{parts[-1]} {stem}")
+    if len(parts) >= 2 and parts[-1] == "up":
+        syns.add(" ".join(parts[:-1]))
     return sorted(syns)
 
 
@@ -60,6 +80,17 @@ def induce_ontology_from_document(
         if rule.source.doc_id and rule.source.doc_id != doc.id:
             continue
         head_preds.add(rule.head.predicate)
+        if rule.head.predicate not in unit_hints:
+            for h_arg in rule.head.args:
+                if isinstance(h_arg, NumTerm) and h_arg.unit:
+                    hu = h_arg.unit
+                    hvt = (
+                        "duration"
+                        if hu in {"days", "hours", "weeks", "months", "years"}
+                        else ("currency" if hu == "INR" else "numeric")
+                    )
+                    unit_hints[rule.head.predicate] = (hvt, hu)
+                    break
         # Track predicate -> unit hints from CompareLiteral / BetweenLiteral sharing variable names
         var_preds: dict[str, str] = {}
         for lit in rule.body:
@@ -93,7 +124,17 @@ def induce_ontology_from_document(
 
     # 2. Register concepts for every induced body & head predicate
     for pred in sorted(body_preds | head_preds):
-        if not pred or pred in store.concepts:
+        if not pred or pred in {"policy_outcome", "policy_subject"}:
+            continue
+        if pred in store.concepts:
+            existing_c = store.concepts[pred]
+            existing_c.synonyms = merge_induced_synonyms(
+                existing_c.synonyms, _generate_synonyms(pred)
+            )
+            if pred in unit_hints and existing_c.unit is None:
+                vt_u, u_u = unit_hints[pred]
+                existing_c.unit = u_u
+                existing_c.value_type = vt_u  # type: ignore[assignment]
             continue
         if pred in known:
             store.concepts[pred] = known[pred]

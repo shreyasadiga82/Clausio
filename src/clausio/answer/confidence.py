@@ -42,6 +42,7 @@ def compute_confidence(
     defeated: list[DefeatRecord] | None = None,
     has_conflict: bool = False,
     abstained: bool = False,
+    extra_penalty: float = 0.0,
 ) -> ConfidenceScore:
     """Compute transparent confidence score and High/Medium/Low band (docs/CONFIDENCE.md)."""
     if abstained:
@@ -92,20 +93,24 @@ def compute_confidence(
         - assumptions_penalty
         - defeasible_penalty
         - conflict_penalty
+        - max(0.0, extra_penalty)
     )
     score = round(max(0.0, min(1.0, raw)), 4)
     band: Literal["High", "Medium", "Low"] = (
         "High" if score >= 0.80 else ("Medium" if score >= 0.50 else "Low")
     )
+    breakdown = {
+        "match_quality": round(match_quality, 4),
+        "source_confidence": round(source_confidence, 4),
+        "depth_penalty": round(depth_penalty, 4),
+        "assumptions_penalty": round(assumptions_penalty, 4),
+        "defeasible_penalty": round(defeasible_penalty, 4),
+        "conflict_penalty": round(conflict_penalty, 4),
+    }
+    if extra_penalty > 0.0:
+        breakdown["extra_penalty"] = round(extra_penalty, 4)
     return ConfidenceScore(
         score=score,
         band=band,
-        breakdown={
-            "match_quality": round(match_quality, 4),
-            "source_confidence": round(source_confidence, 4),
-            "depth_penalty": round(depth_penalty, 4),
-            "assumptions_penalty": round(assumptions_penalty, 4),
-            "defeasible_penalty": round(defeasible_penalty, 4),
-            "conflict_penalty": round(conflict_penalty, 4),
-        },
+        breakdown=breakdown,
     )

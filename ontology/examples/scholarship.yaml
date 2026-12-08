@@ -26,7 +26,7 @@ concepts:
 
   - id: tuition_waiver
     label: tuition waiver
-    synonyms: [fee waiver, waiver percentage]
+    synonyms: [fee waiver, waiver percentage, tuition fee waivers, tuition fee waiver]
     parents: []
     unit: "%"
     value_type: numeric
@@ -44,7 +44,7 @@ concepts:
 
   - id: department_topper
     label: department topper
-    synonyms: [highest-ranked student, topper]
+    synonyms: [highest-ranked student, top-ranked student, top ranked student, topper]
     parents: []
     value_type: boolean
     predicate: department_topper
@@ -78,7 +78,7 @@ concepts:
 
   - id: scholarship_eligible
     label: scholarship eligibility
-    synonyms: [tier 1 scholarship, tier 2 scholarship, merit excellence scholarship, merit-cum-means scholarship, tier 1 merit excellence scholarship, tier 1 inr 60 000 scholarship, receive the tier 1, receiving the tier 1, reapply_eligible_dummy]
+    synonyms: [tier 1 scholarship, tier 2 scholarship, merit excellence scholarship, merit-cum-means scholarship, tier 1 merit excellence scholarship, tier 1 inr 60 000 scholarship, receive the tier 1, receiving the tier 1, get tier 1, receive tier 1, reapply_eligible_dummy]
     parents: []
     value_type: enum
     predicate: scholarship_eligible
@@ -100,15 +100,24 @@ concepts:
 
   - id: refund_amount
     label: net tuition refund amount
-    synonyms: [how much is refunded, is refunded, refund amount]
+    synonyms: [how much is refunded, is refunded, refund amount, what refund, refund applies]
     parents: []
     unit: INR
     value_type: currency
     predicate: refund_amount
 
+  - id: withdrawal_days_before
+    label: days withdrawn before semester start
+    synonyms: [before the semester start, before semester start date, days before semester start]
+    parents: []
+    unit: days
+    value_type: duration
+    predicate: withdrawal_days_before
+    askable: true
+
   - id: withdrawal_days_after
     label: days withdrawn after semester start
-    synonyms: [withdraws, withdrawing]
+    synonyms: [after semester start date, days after semester start, after the semester start, days after the semester start, days after the semester start date]
     parents: []
     unit: days
     value_type: duration
@@ -117,7 +126,7 @@ concepts:
 
   - id: appeal_overturned
     label: appeal overturned major offence
-    synonyms: [won their appeal, appeal overturns, overturns a major offence]
+    synonyms: [won their appeal, appeal overturns, overturns a major offence, overturned on appeal]
     parents: []
     value_type: boolean
     predicate: appeal_overturned
@@ -155,21 +164,21 @@ concepts:
 
   - id: waiver_hostel_covered
     label: hostel and mess waiver coverage
-    synonyms: [cover hostel and mess, hostel and mess charges]
+    synonyms: [cover hostel and mess, hostel and mess charges, hostel and mess bills, hostel and mess]
     parents: []
     value_type: enum
     predicate: waiver_covers_hostel
 
   - id: registration_cancelled
     label: provisional registration cancellation
-    synonyms: [provisionally cancelled, unpaid beyond 30 days, semester fees remain unpaid]
+    synonyms: [provisionally cancelled, unpaid beyond 30 days, unpaid more than 30 days, semester fees remain unpaid, tuition remains unpaid]
     parents: []
     value_type: enum
     predicate: registration_cancelled
 
   - id: scholarship_cash_allowed
     label: cash scholarship stacking
-    synonyms: [simultaneously receive, topper stipend exception, no-stacking]
+    synonyms: [simultaneously receive, topper stipend exception, no-stacking, may they get tier 1]
     parents: []
     value_type: enum
     predicate: scholarship_cash_allowed
@@ -183,7 +192,7 @@ concepts:
 
   - id: renew_tier_2
     label: tier 2 scholarship renewal
-    synonyms: [renew a tier 2, tier 2 renewal, renew tier 2, tier 2 scholar]
+    synonyms: [renew a tier 2, tier 2 renewal, renew tier 2, tier 2 scholar, retain a tier 2, retain tier 2, tier 2 grace semester]
     parents: []
     value_type: enum
     predicate: renew_tier_2

@@ -541,13 +541,29 @@ class BackwardChainer:
             elif has_outcome_arg and surviving:
                 # Another outcome value survived for the same subject (e.g. yes defeated, no survived)
                 ans = "false"
+                proofs = [d.proof for d in surviving]
             else:
                 # Check explicit truth="false" fact in KB
-                explicit_false = any(
-                    f.truth == "false" and unify_atoms(rt_goal, rt_f, {}) is not None
-                    for rt_f, f in self._candidate_facts(rt_goal, extra_by_pred)
-                )
-                ans = "false" if explicit_false else "unknown"
+                false_proofs: list[ProofNode] = []
+                for rt_f, f in self._candidate_facts(rt_goal, extra_by_pred):
+                    if f.truth != "false":
+                        continue
+                    u_sub = unify_atoms(rt_goal, rt_f, {})
+                    if u_sub is not None:
+                        inst = apply_subst_atom(rt_goal, u_sub)
+                        false_proofs.append(
+                            ProofNode(
+                                goal=format_rt_atom(inst),
+                                status="fact",
+                                source=f.source,
+                                note="explicitly false in document",
+                            )
+                        )
+                if false_proofs:
+                    ans = "false"
+                    proofs = false_proofs
+                else:
+                    ans = "unknown"
 
             return InferenceResult(
                 answer=ans,

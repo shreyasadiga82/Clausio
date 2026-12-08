@@ -247,12 +247,29 @@ export interface RequirementResult {
   supporting_clauses: Provenance[]
 }
 
-export interface EvalResults {
-  evaluated?: boolean
+export interface SplitSummary {
+  split: string
   total_questions: number
   overall_accuracy: number
-  abstention_rate_on_unanswerable: number
+  accuracy_ci_95: [number, number]
+  clause_f1: number
+  clause_f1_ci_95?: [number, number]
+  abstention_recall: number
+  wrong_confident_rate: number
   mean_latency_ms: number
+}
+
+export interface EvalResults {
+  evaluated?: boolean
+  scorer?: string
+  total_questions: number
+  overall_accuracy: number
+  accuracy_ci_95?: [number, number]
+  clause_f1?: number
+  abstention_rate_on_unanswerable: number
+  wrong_confident_rate?: number
+  mean_latency_ms: number
+  splits?: Record<string, SplitSummary>
   categories: {
     category: string
     total: number
@@ -275,8 +292,11 @@ export interface EvalResults {
     label: string
     accuracy: number
     delta: number
+    clause_f1?: number
+    heldout_accuracy?: number
+    paraphrase_accuracy?: number
     wrong_confident_rate: number
-    mean_latency_ms: number
+    mean_latency_ms?: number
   }[]
   scalability?: {
     rules: number

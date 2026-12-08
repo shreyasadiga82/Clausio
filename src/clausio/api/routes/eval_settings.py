@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import json
-import time
+import sys
 import zipfile
 from pathlib import Path
 from typing import Annotated, Any
@@ -12,12 +12,21 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
-from clausio.answer import compose_answer
 from clausio.api.deps import require_admin, require_user
 from clausio.api.schemas import AppSettings
 from clausio.api.state import ROOT, AppState
 from clausio.api.storage import UserRecord
-from clausio.question import compile_question
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from eval.run_eval import (  # noqa: E402
+    evaluate_split,
+    load_dev_questions,
+    load_heldout_questions,
+    load_heldout_workspace,
+    load_paraphrase_questions,
+)
 
 router = APIRouter(tags=["eval-settings"])
 
@@ -27,104 +36,73 @@ def _state(request: Request) -> AppState:
 
 
 def run_lightweight_gold_eval(state: AppState) -> dict[str, Any]:
-    """Run deterministic evaluation over gold datasets and return category metrics."""
-    gold_dir = ROOT / "data" / "gold"
-    eng = state.engine()
-    by_cat: dict[str, dict[str, Any]] = {}
-    failures: list[dict[str, Any]] = []
-    latencies: list[float] = []
-    total = 0
-    passed = 0
-    abstain_tot = 0
-    abstain_ok = 0
+    """Run strict evaluation over Dev, Held-Out, and Paraphrase splits using eval/scoring.py."""
+    dev_qs = load_dev_questions()
+    para_qs = load_paraphrase_questions()
+    held_qs = load_heldout_questions()
+    h_kb, h_ont, h_specs = load_heldout_workspace()
 
-    for fname in [
-        "academic_regulations.json",
-        "scholarship_fee_policy.json",
-        "lab_hostel_conduct_policy.json",
-    ]:
-        fpath = gold_dir / fname
-        if not fpath.is_file():
-            continue
-        data = json.loads(fpath.read_text(encoding="utf-8"))
-        for q in data["questions"]:
-            cat = q["category"]
-            bucket = by_cat.setdefault(
-                cat, {"total": 0, "passed": 0, "abstained": 0, "latencies_ms": []}
-            )
-            t0 = time.perf_counter()
-            cq = compile_question(
-                q["question"],
-                state.ontology,
-                state.intent_specs,
-                kb=state.kb,
-                use_fuzzy=state.settings.use_fuzzy,
-            )
-            card = compose_answer(
-                cq,
-                eng,
-                abstention_threshold=state.settings.abstention_threshold,
-            )
-            ms = (time.perf_counter() - t0) * 1000.0
-            latencies.append(ms)
-            bucket["total"] += 1
-            bucket["latencies_ms"].append(ms)
-            total += 1
-
-            exp_v = q["expected_verdict"]
-            ok = False
-            if cat == "unanswerable":
-                abstain_tot += 1
-                if card.abstained:
-                    abstain_ok += 1
-                    ok = True
-            elif not card.abstained and (
-                (exp_v in {"yes", "no"} and card.verdict == exp_v)
-                or (exp_v in {"numeric", "text"} and card.citations)
-            ):
-                ok = True
-
-            if card.abstained:
-                bucket["abstained"] += 1
-            if ok:
-                passed += 1
-                bucket["passed"] += 1
-            else:
-                failures.append(
-                    {
-                        "id": q["id"],
-                        "category": cat,
-                        "question": q["question"],
-                        "expected_verdict": exp_v,
-                        "actual_verdict": card.verdict,
-                        "actual_answer": card.one_line_answer,
-                    }
-                )
-
-    summary_cats = [
-        {
-            "category": cat,
-            "total": b["total"],
-            "passed": b["passed"],
-            "accuracy": round(b["passed"] / max(1, b["total"]), 4),
-            "mean_latency_ms": round(sum(b["latencies_ms"]) / max(1, len(b["latencies_ms"])), 2),
-        }
-        for cat, b in sorted(by_cat.items())
-    ]
+    dev_res = evaluate_split(
+        state.kb,
+        state.ontology,
+        state.intent_specs,
+        dev_qs,
+        split_name="dev",
+        use_fuzzy=state.settings.use_fuzzy,
+        allow_clarification=state.settings.allow_clarification,
+    )
+    held_res = evaluate_split(
+        h_kb,
+        h_ont,
+        h_specs,
+        held_qs,
+        split_name="heldout",
+        use_fuzzy=state.settings.use_fuzzy,
+        allow_clarification=state.settings.allow_clarification,
+    )
+    para_res = evaluate_split(
+        state.kb,
+        state.ontology,
+        state.intent_specs,
+        para_qs,
+        split_name="paraphrase",
+        use_fuzzy=state.settings.use_fuzzy,
+        allow_clarification=state.settings.allow_clarification,
+    )
 
     saved_payload: dict[str, Any] = {}
     saved_path = Path(ROOT / "eval" / "reports" / "results.json")
     if saved_path.is_file():
         saved_payload = json.loads(saved_path.read_text(encoding="utf-8"))
 
+    splits_map = {
+        sp["split"]: {
+            "split": sp["split"],
+            "total_questions": sp["total_questions"],
+            "overall_accuracy": sp["overall_accuracy"],
+            "accuracy_ci_95": sp["accuracy_ci_95"],
+            "clause_f1": sp["clause_f1"],
+            "clause_f1_ci_95": sp["clause_f1_ci_95"],
+            "abstention_recall": sp["abstention_recall"],
+            "wrong_confident_rate": sp["wrong_confident_rate"],
+            "mean_latency_ms": sp["mean_latency_ms"],
+        }
+        for sp in (dev_res, held_res, para_res)
+    }
+
     result: dict[str, Any] = {
         "evaluated": True,
-        "total_questions": total,
-        "overall_accuracy": round(passed / max(1, total), 4),
-        "abstention_rate_on_unanswerable": round(abstain_ok / max(1, abstain_tot), 4),
-        "mean_latency_ms": round(sum(latencies) / max(1, len(latencies)), 2),
-        "categories": summary_cats,
-        "failures": failures[:50],
+        "scorer": "strict_v2",
+        "total_questions": dev_res["total_questions"],
+        "overall_accuracy": dev_res["overall_accuracy"],
+        "accuracy_ci_95": dev_res["accuracy_ci_95"],
+        "clause_f1": dev_res["clause_f1"],
+        "abstention_rate_on_unanswerable": dev_res["abstention_recall"],
+        "wrong_confident_rate": dev_res["wrong_confident_rate"],
+        "mean_latency_ms": dev_res["mean_latency_ms"],
+        "categories": dev_res["categories"],
+        "failures": dev_res["failures"][:50],
+        "splits": splits_map,
         "ablation": saved_payload.get("ablation", []),
         "scalability": saved_payload.get("scalability", []),
         "llm_enabled": False,
@@ -181,6 +159,7 @@ def download_report_pack(
             "tables.tex",
             "failures.md",
             "accuracy_by_category.png",
+            "split_comparison.png",
             "ablation_bars.png",
             "latency_vs_kb_size.png",
         ):

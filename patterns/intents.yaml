@@ -80,8 +80,9 @@ intents:
     priority: 8
     patterns:
       - "^(?:am\\s+i|is\\s+a\\s+student|is\\s+a\\s+resident|can\\s+(?:i|a\\s+student|a\\s+tier)|may\\s+(?:i|an\\s+undergraduate))\\b"
-      - "\\b(?:eligible|permitted|allowed|admissible)\\b"
-    keywords: ["am i", "can i", "may i", "is a student", "eligible", "allowed", "permitted"]
+      - "(?:^|[,;—]\\s*)(?:do|does|did|will|would|could|should)\\s+(?!.*\\bhow\\s+(?:much|many)\\b)[a-z]"
+      - "\\b(?:eligible|permitted|allowed|admissible|qualify|qualifies|qualified)\\b"
+    keywords: ["am i", "can i", "may i", "is a student", "eligible", "allowed", "permitted", "qualify", "qualifies"]
 
   - id: numeric
     priority: 6

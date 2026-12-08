@@ -76,7 +76,7 @@ _DURATION_RE = re.compile(
 )
 _ORDINAL_NUM_RE = re.compile(r"\b(\d+)(?:st|nd|rd|th)\b", re.IGNORECASE)
 _TIME_RE = re.compile(r"\b\d{1,2}:\d{2}(?:\s*(?:hours?|hrs?|am|pm))?\b", re.IGNORECASE)
-_PLAIN_NUM_RE = re.compile(r"(?<![A-Za-z0-9.])(-?\d[\d,]*(?:\.\d+)?)(?![A-Za-z0-9.])")
+_PLAIN_NUM_RE = re.compile(r"(?<![A-Za-z0-9.])(-?\d[\d,]*(?:\.\d+)?)(?![A-Za-z0-9]|\.\d)")
 
 _RANGE_RE = re.compile(
     r"(?:between\s+|from\s+)?(?:(?:INR|Rs\.?)\s*)?(\d[\d,]*(?:\.\d+)?)\s*(%|days?|hours?|months?|years?)?\s+"
@@ -94,7 +94,7 @@ _COMPARATOR_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     ),
     (
         re.compile(
-            r"\b(?:less\s+than\s+or\s+equal\s+to|at\s+most|does\s+not\s+exceed|do\s+not\s+exceed|not\s+exceed(?:ing|s)?|no\s+more\s+than|up\s+to)\b|<=",
+            r"\b(?:less\s+than\s+or\s+equal\s+to|at\s+most|does\s+not\s+exceed|do\s+not\s+exceed|not\s+exceed(?:ing|s)?|no\s+more\s+than|up\s+to|lies?\s+within)\b|<=",
             re.I,
         ),
         "<=",
@@ -108,7 +108,7 @@ _COMPARATOR_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     ),
     (
         re.compile(
-            r"\b(?:strictly\s+above|above|more\s+than|greater\s+than|exceeding|beyond|over)\b|>(?!=)",
+            r"\b(?:strictly\s+above|above|more\s+than|greater\s+than|exceeding|exceeds|exceed|beyond|over)\b|>(?!=)",
             re.I,
         ),
         ">",

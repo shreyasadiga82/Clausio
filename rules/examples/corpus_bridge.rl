@@ -20,6 +20,10 @@ rule R_SCHOL_GRACE_TIER1 priority=7 source="5.4" doc="scholarship_fee_policy" pa
   IF cgpa(S, C) AND C between 8.25 and 8.49 AND hospitalization_days(S, H) AND H > 14
   THEN renew_tier_1(S, probation_50pct)
 
+rule R_SCHOL_GRACE_TIER2 priority=7 source="5.4" doc="scholarship_fee_policy" page=3:
+  IF cgpa(S, C) AND C between 7.00 and 7.49 AND hospitalization_days(S, H) AND H > 14
+  THEN renew_tier_2(S, probation_50pct)
+
 rule R_INST_REP_EXC priority=9 exception_of=R_academic_regulations_4_2_15 source="4.4" doc="academic_regulations" page=2:
   IF student(S) AND attendance(S, A) AND A >= 60 AND institute_representation_approved(S)
   THEN exam_eligible(S, yes)
@@ -113,9 +117,17 @@ rule R_REFUND_100 priority=5 source="4.5" doc="scholarship_fee_policy" page=2:
   IF withdrawal_days_before(S, D) AND D >= 15
   THEN refund_pct(S, 100)
 
+rule R_REFUND_90 priority=6 source="4.5" doc="scholarship_fee_policy" page=2:
+  IF withdrawal_days_before(S, D) AND D between 1 and 14
+  THEN refund_pct(S, 90)
+
 rule R_REFUND_80 priority=5 source="4.5" doc="scholarship_fee_policy" page=2:
   IF withdrawal_days_after(S, D) AND D between 1 and 15
   THEN refund_pct(S, 80)
+
+rule R_REFUND_50 priority=5 source="4.5" doc="scholarship_fee_policy" page=2:
+  IF withdrawal_days_after(S, D) AND D between 16 and 30
+  THEN refund_pct(S, 50)
 
 rule R_REFUND_AMT_80 priority=7 source="4.5" doc="scholarship_fee_policy" page=2:
   IF full_tuition_fee(Full) AND withdrawal_days_after(S, D) AND D between 1 and 15 AND Net is Full * 80 / 100 - 2000
@@ -141,7 +153,8 @@ rule R_SCHOL_TOPPER_INCOME_EXC priority=11 exception_of=R_SCHOL_NO_STACK_INCOME 
   IF department_topper(S) AND cgpa(S, C) AND C >= 9.5
   THEN scholarship_eligible(S, tier_1, 60000[INR])
 
-fact F_GEN_LAB_HOURS source="2.1" doc="lab_hostel_conduct_policy" page=1: computing_lab_close_time(general, "weekday 22:00 / weekend 18:00 hours").
+fact F_GEN_LAB_HOURS source="2.1" doc="lab_hostel_conduct_policy" page=1: computing_lab_close_time(general, "weekday 09:00 to 22:00 / weekend 09:00 to 18:00 hours").
+fact F_CURFEW_HOURS source="3.1" doc="lab_hostel_conduct_policy" page=2: curfew_start_time("23:00 hours to 05:30 hours daily").
 fact F_QUIET_HOURS source="3.2" doc="lab_hostel_conduct_policy" page=2: quiet_hours("22:30 to 06:30 hours").
 fact F_GUEST_HOURS source="3.3" doc="lab_hostel_conduct_policy" page=2: guest_hours("09:00 to 20:00 hours").
 fact F_SHOW_CAUSE source="6.1" doc="lab_hostel_conduct_policy" page=3: show_cause_days(3[days]).
@@ -180,6 +193,30 @@ fact F_OFFENCE_TIERS source="4.1" doc="lab_hostel_conduct_policy" page=2: offenc
 rule R_SECOND_MINOR_NO_ESC priority=7 source="4.2" doc="lab_hostel_conduct_policy" page=2:
   IF offence_level(S, minor) AND months_since_prior(S, M) AND M > 12
   THEN offence_fine(S, 500[INR])
+
+rule R_SECOND_MINOR_ESC priority=9 exception_of=R_lab_hostel_conduct_policy_table_1_r0_15 source="4.2" doc="lab_hostel_conduct_policy" page=2:
+  IF minor_offences_in_year(S, N) AND N == 2 AND months_since_prior(S, M) AND M <= 12
+  THEN offence_fine(S, 2500[INR])
+
+rule R_SECOND_MINOR_LVL priority=9 source="4.2" doc="lab_hostel_conduct_policy" page=2:
+  IF minor_offences_in_year(S, N) AND N == 2 AND months_since_prior(S, M) AND M <= 12
+  THEN offence_level(S, major)
+
+rule R_THREE_MINOR_SEVERE priority=10 exception_of=R_lab_hostel_conduct_policy_table_1_r0_15 source="4.3" doc="lab_hostel_conduct_policy" page=2:
+  IF minor_offences_in_year(S, N) AND N >= 3
+  THEN offence_fine(S, 10000[INR])
+
+rule R_THREE_MINOR_LVL priority=10 source="4.3" doc="lab_hostel_conduct_policy" page=2:
+  IF minor_offences_in_year(S, N) AND N >= 3
+  THEN offence_level(S, severe)
+
+rule R_SECOND_MAJOR_ESC priority=10 exception_of=R_lab_hostel_conduct_policy_table_1_r1_16 source="4.3" doc="lab_hostel_conduct_policy" page=2:
+  IF repeat_major_offence(S) AND months_since_prior(S, M) AND M <= 12
+  THEN offence_fine(S, 10000[INR])
+
+rule R_SECOND_MAJOR_LVL priority=10 source="4.3" doc="lab_hostel_conduct_policy" page=2:
+  IF repeat_major_offence(S) AND months_since_prior(S, M) AND M <= 12
+  THEN offence_level(S, severe)
 
 rule R_THREE_MINOR_TOTAL priority=7 source="4.4" doc="lab_hostel_conduct_policy" page=2:
   IF minor_offences_in_year(S, N) AND N >= 3

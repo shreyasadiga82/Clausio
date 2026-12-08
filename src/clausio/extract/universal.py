@@ -18,17 +18,20 @@ from clausio.kb.dsl import format_rule
 from clausio.kb.ontology import Ontology
 from clausio.kb.schema import (
     Atom,
+    AtomTerm,
     BetweenLiteral,
     BodyLiteral,
     CompareLiteral,
     Fact,
     NegLiteral,
     Num,
+    NumTerm,
     PosLiteral,
     PredicateAtom,
     Provenance,
     Rule,
     Str,
+    Term,
     Var,
     VarTerm,
 )
@@ -54,8 +57,8 @@ _STRICT_MODIFIER_RE = re.compile(
 _NEG_OUTCOME_RE = re.compile(
     r"\b(?:shall\s+not\s+be\s+eligible|shall\s+not\s+be\s+permitted|shall\s+not\b|must\s+not\b|may\s+not\b|should\s+not\b|"
     r"is\s+not\s+eligible|are\s+not\s+eligible|is\s+ineligible|are\s+ineligible|ineligible|"
-    r"is\s+not\s+permitted|are\s+not\s+permitted|is\s+prohibited|are\s+prohibited|is\s+forbidden|"
-    r"are\s+forbidden|shall\s+forfeit|forfeits|disqualified|barred|cannot|rejected|revoked|suspended)\b",
+    r"is\s+not\s+permitted|are\s+not\s+permitted|is\s+(?:strictly\s+)?prohibited|are\s+(?:strictly\s+)?prohibited|is\s+(?:strictly\s+)?forbidden|"
+    r"are\s+(?:strictly\s+)?forbidden|shall\s+forfeit|forfeits|disqualified|barred|cannot|rejected|revoked|suspended)\b",
     re.IGNORECASE,
 )
 
@@ -64,7 +67,7 @@ _POS_OUTCOME_RE = re.compile(
     r"qualifies\s+for|qualify\s+for|may\s+register|may\s+apply|may\s+borrow|may\s+sit|may\s+appear|"
     r"may\s+renew|may\s+access|may\b|is\s+permitted|are\s+permitted|is\s+approved|is\s+waived|"
     r"shall\s+receive|receives|must\b|shall\b|is\s+required\s+to|are\s+required\s+to|"
-    r"incurs?|attracts?|escalates?\s+to|classified\s+(?:as|into)|assigned\s+(?:according|as)|"
+    r"incurs?|attracts?|escalates?\s+to|results?\s+in|leads?\s+to|triggers?|carries?|classified\s+(?:as|into)|assigned\s+(?:according|as)|"
     r"obtain|maintain|achieve|complete)\b",
     re.IGNORECASE,
 )
@@ -82,7 +85,7 @@ _METRIC_CMP_RE = re.compile(
     r"does\s+not\s+exceed|do\s+not\s+exceed|not\s+exceed(?:ing|s)?|up\s+to|"
     r"strictly\s+below|below|less\s+than|fewer\s+than|under|"
     r"strictly\s+above|above|more\s+than|greater\s+than|exceeding|exceeds|exceed|over|>=|<=|>|<|==)\s+"
-    r"(?:(?:INR|Rs\.?|\$)\s*)?(?P<val>\d[\d,]*(?:\.\d+)?)\s*"
+    r"(?:(?P<cur>INR|Rs\.?|\$)\s*|(?:\+/\-|±)\s*)?(?P<val>\d[\d,]*(?:\.\d+)?)\s*"
     r"(?P<unit>%|percent(?:age)?|marks?|points?|credits?|days?|hours?|hrs?|weeks?|months?|years?|pages?|inr|rs\.?|lakhs?|crores?|kg)?(?:(?=\s|[.,;!?)]|$)|\b)"
 )
 
@@ -208,12 +211,12 @@ def _canon_unit(raw: str | None) -> str | None:
 def _canonical_metric_name(raw: str, ontology: Ontology | None) -> str:
     """Resolve metric phrase via active Ontology synonyms if available, else induce clean snake_case."""
     cleaned = raw.strip()
-    if re.search(r"\bwhose\b", cleaned, flags=re.I):
-        cleaned = re.split(r"\bwhose\b", cleaned, maxsplit=1, flags=re.I)[-1].strip()
+    if re.search(r"\b(?:whose|with|having)\b", cleaned, flags=re.I):
+        cleaned = re.split(r"\b(?:whose|with|having)\b", cleaned, maxsplit=1, flags=re.I)[-1].strip()
     cleaned = re.sub(
         r"^(?:under\s+no\s+circumstances\s+shall\s+)?(?:any|an|a|the)?\s*"
         r"(?:full-time\s+|part-time\s+|undergraduate\s+|postgraduate\s+)?"
-        r"(?:employees?|staff\s+members?|applicants?|borrowers?|students?|candidates?|users?|members?)\s+"
+        r"(?:employees?|staff\s+members?|applicants?|borrowers?|students?|candidates?|users?|members?)\s*"
         r"(?:with|who\s+has|who\s+have|whose)?\s*",
         "",
         cleaned,
@@ -222,6 +225,12 @@ def _canonical_metric_name(raw: str, ontology: Ontology | None) -> str:
     cleaned = re.sub(
         r"^(?:actual|minimum|maximum|total|net|gross)\s+", "", cleaned.strip(), flags=re.I
     )
+    if not cleaned or re.fullmatch(
+        r"(?:employees?|staff\s+members?|applicants?|borrowers?|students?|candidates?|users?|members?)",
+        cleaned.strip(),
+        flags=re.I,
+    ):
+        return "policy_subject"
     if ontology is not None:
         cids = ontology.resolve_synonym(cleaned)
         if not cids:
@@ -230,24 +239,85 @@ def _canonical_metric_name(raw: str, ontology: Ontology | None) -> str:
                 cids = ontology.resolve_synonym(" ".join(parts[-2:]))
         if cids and cids[0] in ontology.concepts:
             c = ontology.concepts[cids[0]]
-            return c.predicate or c.id
+            if c.value_type in {"numeric", "currency", "duration", "boolean"}:
+                return c.predicate or c.id
     return slugify_phrase(cleaned, max_words=4)
 
 
-def _extract_outcome_predicate(sent: str, neg: bool) -> tuple[str, str]:
-    """Derive a clean outcome predicate and outcome atom ('yes'|'no'|domain_val) from a normative sentence."""
-    # Check consequence phrases (fee, penalty, fine, suspension, forfeiture, cancellation, escalation)
+def _extract_outcome_predicate(
+    sent: str, neg: bool
+) -> tuple[str, AtomTerm, Term | None]:
+    """Derive a clean outcome predicate, outcome atom, and optional scalar detail from a normative sentence."""
+    # Strip clause cross-reference prefixes before outcome parsing
+    base_sent = _CLAUSE_REF_LINK_RE.sub("", sent).strip(" ,;:-")
+    # Isolate primary outcome clause by trimming trailing 'if/when/unless/provided' conditions
+    out_seg = re.split(
+        r"\b(?:if|when|unless|provided\s+that|where|except\s+when)\b",
+        base_sent,
+        maxsplit=1,
+        flags=re.I,
+    )[0].strip()
+
+    def _outcome_scalar(seg: str) -> NumTerm | None:
+        # Exclude condition threshold numbers immediately preceded by comparators or tenure/balance phrases
+        cleaned_seg = re.sub(
+            r"(?i)\b(?:at\s+least|at\s+most|not\s+less\s+than|more\s+than|less\s+than|below|above|exceeding|exceeds|exceed|between\s+\d[\d,.]*\s+and)\s+\d[\d,]*(?:\.\d+)?\s*[A-Za-z%]*",
+            " ",
+            seg,
+        )
+        nums = [n for n in extract_numbers(cleaned_seg) if not n.is_ordinal]
+        if nums:
+            n0 = nums[-1]
+            return Num(n0.value, _canon_unit(n0.unit))
+        return None
+
+    # Check consequence phrases (fee, penalty, fine, suspension, hold, forfeiture, cancellation, escalation)
     cons_m = re.search(
-        r"\b(?:requires?|incurs?|attracts?|subject\s+to|pays?|charged|escalates?\s+to|classified\s+as)\s+(?:a\s+|an\s+|flat\s+)?([A-Za-z][A-Za-z0-9\s\-]{2,36}?(?:fee|fine|penalty|surcharge|interest|deposit|offence|level))\b",
-        sent,
+        r"\b(?:requires?|incurs?|attracts?|subject\s+to|pays?|charged|escalates?\s+to|results?\s+in|leads?\s+to|triggers?|carries?|classified\s+as)\s+"
+        r"(?:a\s+|an\s+|flat\s+)?([A-Za-z][A-Za-z0-9\s\-]{2,42}?(?:fee|fine|penalty|surcharge|interest|deposit|offence|level|hold|charges?|suspension|forfeiture|cancellation))",
+        out_seg or base_sent,
         re.IGNORECASE,
     )
     if cons_m:
-        return slugify_phrase(cons_m.group(1), max_words=4), "applicable"
+        slug = slugify_phrase(cons_m.group(1), max_words=4)
+        sc = _outcome_scalar(out_seg[cons_m.start() :])
+        extra: Term | None = (
+            sc if sc is not None else (Atom(slug) if "hold" in slug or "suspension" in slug else None)
+        )
+        return slug, Atom("applicable"), extra
+
+    # Outcome with required submission/action within N days/hours ("requires a certificate within 5 days")
+    req_within_m = re.search(
+        r"\b(?:requires?|must\s+(?:submit|be\s+submitted|provide|present|notify|file))\s+(?:a\s+|an\s+|the\s+)?([A-Za-z][A-Za-z0-9\s\-]{2,42}?)\s+within\s+(\d[\d,]*(?:\.\d+)?)\s+(days?|hours?|hrs?|weeks?|months?)\b",
+        out_seg or base_sent,
+        re.IGNORECASE,
+    )
+    if req_within_m:
+        r_slug = slugify_phrase(req_within_m.group(1), max_words=4)
+        return (
+            r_slug,
+            Atom("yes"),
+            Num(float(req_within_m.group(2).replace(",", "")), _canon_unit(req_within_m.group(3))),
+        )
+
+    # Entitlement with leading unit + topic ("entitled to 18 days of paid annual leave")
+    ent_qty_m = re.search(
+        r"\bentitled\s+to\s+(\d[\d,]*(?:\.\d+)?)\s+(days?|hours?|hrs?|weeks?|months?|years?)\s+(?:of\s+)?([A-Za-z][A-Za-z0-9\s\-]{2,36})",
+        out_seg or base_sent,
+        re.IGNORECASE,
+    )
+    if ent_qty_m:
+        e_tail = re.split(r"\b(?:per|each|every|in|if|when|unless)\b", ent_qty_m.group(3), maxsplit=1, flags=re.I)[0]
+        e_slug = slugify_phrase(e_tail, max_words=4)
+        return (
+            e_slug,
+            Atom("yes"),
+            Num(float(ent_qty_m.group(1).replace(",", "")), _canon_unit(ent_qty_m.group(2))),
+        )
 
     elig_m = re.search(
-        r"\b(?:eligible|ineligible|entitled|qualifies?)\s+(?:to\s+(?:appear\s+in|sit\s+for|apply\s+for|take|renew|receive|use)\s+|for\s+)?([A-Za-z][A-Za-z0-9\s\-]{2,38})",
-        sent,
+        r"\b(?:eligible|ineligible|entitled|qualifies?)\s+(?:to\s+(?:appear\s+in|sit\s+for|apply\s+for|take|renew|receive|use|claim)\s+|for\s+)?([A-Za-z][A-Za-z0-9\s\-]{2,42})",
+        out_seg or base_sent,
         re.IGNORECASE,
     )
     if elig_m:
@@ -262,33 +332,38 @@ def _extract_outcome_predicate(sent: str, neg: bool) -> tuple[str, str]:
             pred_core = "eligibility"
         else:
             pred_core = f"{pred_core}_eligible" if not pred_core.endswith("eligible") else pred_core
-        return pred_core, ("no" if neg else "yes")
+        sc = _outcome_scalar(elig_m.group(0))
+        return pred_core, Atom("no" if neg else "yes"), (sc if sc is not None and not neg else None)
 
-    # Max / borrow / limit outcome ("may register for up to N credits", "may borrow up to N books")
+    # Max / borrow / limit outcome ("may register for up to N credits", "may take a paid sabbatical of up to 90 days")
     cap_m = re.search(
-        r"\bmay\s+(?:register\s+for|borrow|hold|carry|claim|take)\s+(?:up\s+to|a\s+maximum\s+of)\s+\d+(?:\.\d+)?\s+([A-Za-z]+)",
-        sent,
+        r"\bmay\s+(?:register\s+for|borrow|hold|carry|claim|take)\s+(?:a\s+|an\s+)?([A-Za-z\s\-]{0,28}?)(?:of\s+)?(?:up\s+to|a\s+maximum\s+of)\s+(\d[\d,]*(?:\.\d+)?)\s+([A-Za-z]+)",
+        out_seg or base_sent,
         re.IGNORECASE,
     )
     if cap_m:
-        item_word = slugify_phrase(cap_m.group(1), max_words=2)
-        return f"max_{item_word}", "applicable"
+        item_phrase = (cap_m.group(1) or "").strip() or cap_m.group(3)
+        item_word = slugify_phrase(item_phrase, max_words=3)
+        c_num = float(cap_m.group(2).replace(",", ""))
+        c_unit = _canon_unit(cap_m.group(3))
+        return item_word, Atom("applicable"), Num(c_num, c_unit)
 
     # Generic modal action
-    if "under no circumstances" in sent.lower() or "in no event" in sent.lower():
+    if "under no circumstances" in base_sent.lower() or "in no event" in base_sent.lower():
         perm_m = re.search(
             r"\bbe\s+(?:permitted|allowed|eligible|entitled)\s+(?:to\s+|for\s+)?([A-Za-z][A-Za-z0-9\s\-]{2,40})",
-            sent,
+            base_sent,
             re.IGNORECASE,
         )
         if perm_m:
             act_slug = slugify_phrase(perm_m.group(1), max_words=4)
             if act_slug and act_slug != "policy_item":
-                return act_slug, "no"
+                return act_slug, Atom("no"), None
 
-    modal_pos = _NEG_OUTCOME_RE.search(sent) if neg else _POS_OUTCOME_RE.search(sent)
+    modal_pos = _NEG_OUTCOME_RE.search(out_seg or base_sent) if neg else _POS_OUTCOME_RE.search(out_seg or base_sent)
     if modal_pos:
-        after = sent[modal_pos.end() :].strip()
+        after = (out_seg or base_sent)[modal_pos.end() :].strip()
+        after = re.sub(r"^(?:to|from|for|of)\s+", "", after, flags=re.I)
         after_head = re.split(
             r"[.;]|\b(?:if|when|unless|provided|where|except)\b",
             after,
@@ -296,10 +371,11 @@ def _extract_outcome_predicate(sent: str, neg: bool) -> tuple[str, str]:
             flags=re.I,
         )[0]
         act_slug = slugify_phrase(after_head, max_words=3)
+        sc = _outcome_scalar(after_head)
         if act_slug and act_slug != "policy_item":
-            return act_slug, ("no" if neg else "yes")
+            return act_slug, Atom("no" if neg else "yes"), (sc if sc is not None and not neg else None)
 
-    return "policy_outcome", ("no" if neg else "yes")
+    return "policy_outcome", Atom("no" if neg else "yes"), None
 
 
 def _extract_conditions_from_text(
@@ -310,15 +386,29 @@ def _extract_conditions_from_text(
     body: list[BodyLiteral] = []
     seen_preds: set[str] = set()
 
+    # Strip leading/embedded clause cross-references ("Notwithstanding Clause 1.3,")
+    clean_cond = _CLAUSE_REF_LINK_RE.sub("", cond_text).strip(" ,;:-")
+    # Separate outcome modal bridge from condition clauses so condition clauses are never swallowed
+    clean_cond = re.sub(
+        r"\b(?:shall|must|may|is|are)\s+(?:not\s+)?(?:be\s+)?(?:eligible|ineligible|entitled|permitted|allowed|prohibited|forbidden|barred|disqualified|apply)\b[^.;]*?(?=\b(?:if|when|where|unless|provided\s+that|with|whose)\b|$)",
+        " ; ",
+        clean_cond,
+        flags=re.I,
+    )
+
     # Protect "between X and Y" before splitting on "and"
-    ranges: list[ParsedRange] = extract_ranges(cond_text)
-    masked = cond_text
+    ranges: list[ParsedRange] = extract_ranges(clean_cond)
+    masked = clean_cond
     for idx, rng in enumerate(ranges):
         masked = masked.replace(rng.raw, f"__RANGE_{idx}__", 1)
 
     parts = [
         p.strip()
-        for p in re.split(r"\s*,\s*and\s+|\s+and\s+|;\s*", masked, flags=re.I)
+        for p in re.split(
+            r"\s*,\s*and\s+|\s+and\s+|;\s*|\s+(?=(?:if|when|where|unless|provided\s+that)\b)",
+            masked,
+            flags=re.I,
+        )
         if p.strip()
     ]
     var_counter = 0
@@ -331,8 +421,12 @@ def _extract_conditions_from_text(
         if rng_m:
             r_obj = ranges[int(rng_m.group(1))]
             prefix = part[: rng_m.start()].strip()
+            if re.search(r"\b(?:with|whose|having|who\s+(?:has|have))\b", prefix, flags=re.I):
+                prefix = re.split(
+                    r"\b(?:with|whose|having|who\s+(?:has|have))\b", prefix, maxsplit=1, flags=re.I
+                )[-1].strip()
             metric_raw = re.split(
-                r"\b(?:is|are|falls|between|from|with|whose)\b", prefix, flags=re.I
+                r"\b(?:is|are|falls|between|from)\b", prefix, flags=re.I
             )[0].strip()
             metric_name = _canonical_metric_name(metric_raw or (last_metric or "value"), ontology)
             last_metric = metric_name
@@ -385,11 +479,12 @@ def _extract_conditions_from_text(
                 metric_name = _canonical_metric_name(m_raw, ontology)
             op = parse_comparator_phrase(cm.group("cmp")) or "=="
             val_raw = float(cm.group("val").replace(",", ""))
-            unit = _canon_unit(cm.group("unit"))
-            if unit and cm.group("unit") and cm.group("unit").lower().startswith("lakh"):
+            raw_unit = cm.group("unit") or cm.group("cur")
+            unit = _canon_unit(raw_unit) if raw_unit else None
+            if unit and raw_unit and raw_unit.lower().startswith("lakh"):
                 val_raw *= 100_000.0
                 unit = "INR"
-            elif unit and cm.group("unit") and cm.group("unit").lower().startswith("crore"):
+            elif unit and raw_unit and raw_unit.lower().startswith("crore"):
                 val_raw *= 10_000_000.0
                 unit = "INR"
             last_metric = metric_name
@@ -474,7 +569,11 @@ def _extract_conditions_from_text(
             flags=re.I,
         )
         cond_slug = _canonical_metric_name(cleaned, ontology)
-        if cond_slug and cond_slug not in {"policy_item", "item"} and cond_slug not in seen_preds:
+        if (
+            cond_slug
+            and cond_slug not in {"policy_item", "policy_subject", "item"}
+            and cond_slug not in seen_preds
+        ):
             seen_preds.add(cond_slug)
             ont_concept = ontology.concepts.get(cond_slug) if ontology is not None else None
             if ont_concept is not None and ont_concept.value_type != "boolean":
@@ -580,7 +679,12 @@ def compile_universal_clause(
                     id=f"FU_{doc_id}_{safe_cid}_{seq}",
                     predicate="percentage_rate",
                     args=[
-                        Atom(slugify_phrase(raw_sent, max_words=3)),
+                        Atom(
+                            slugify_phrase(
+                                re.sub(r"\b\d+(?:\.\d+)?\s*%", "", raw_sent),
+                                max_words=3,
+                            )
+                        ),
                         Num(pct_val, "%"),
                         Atom(base_slug),
                     ],
@@ -684,7 +788,7 @@ def compile_universal_clause(
             branches = _split_disjunction_branches(raw_sent)
             for branch in branches:
                 b_neg = bool(_NEG_OUTCOME_RE.search(branch)) or is_neg or is_strict
-                head_pred, outcome_val = _extract_outcome_predicate(branch, b_neg)
+                head_pred, outcome_term, extra_term = _extract_outcome_predicate(branch, b_neg)
                 body_lits = _extract_conditions_from_text(branch, ontology)
 
                 # Ensure Datalog range safety: every rule head Var("S") must appear in a PosLiteral
@@ -745,7 +849,9 @@ def compile_universal_clause(
                             id=rid,
                             head=PredicateAtom(
                                 predicate=head_pred,
-                                args=[Var("S"), Atom(outcome_val)],
+                                args=[Var("S"), outcome_term, extra_term]
+                                if extra_term is not None
+                                else [Var("S"), outcome_term],
                             ),
                             body=body_lits,
                             priority=prio,
@@ -756,6 +862,28 @@ def compile_universal_clause(
                         )
                     )
                     matched_pattern = "universal_normative_rule"
+
+            for extra_lim in re.finditer(
+                r"\b(?:maximum|max|minimum|min)\s+([A-Za-z][A-Za-z\s\-]{2,36}?)\s+(?:of|is|are)\s+(?:(?:INR|Rs\.?)\s*)?(\d[\d,]*(?:\.\d+)?)\s*([A-Za-z%]+)?",
+                raw_sent,
+                re.I,
+            ):
+                lim_slug = slugify_phrase(extra_lim.group(1), max_words=4)
+                lim_u = _canon_unit(extra_lim.group(3)) if extra_lim.group(3) else None
+                lim_val = float(extra_lim.group(2).replace(",", ""))
+                seq += 1
+                facts.append(
+                    Fact(
+                        id=f"FU_{doc_id}_{safe_cid}_{seq}",
+                        predicate=lim_slug,
+                        args=[Num(lim_val, lim_u)],
+                        truth="true",
+                        source=prov,
+                        confidence=0.87,
+                        origin="extracted",
+                    )
+                )
+                matched_pattern = matched_pattern or "universal_numeric_limit"
 
             # Emit fee/monetary consequence fact if present alongside normative sentence
             money_nums = [n for n in nums_in_sent if n.unit == "INR"]
@@ -790,7 +918,7 @@ def draft_rule_suggestion(
     text = clause.text.strip()
     safe_cid = re.sub(r"[^A-Za-z0-9_]", "_", clause.id)
     neg = bool(_NEG_OUTCOME_RE.search(text))
-    head_pred, outcome_val = _extract_outcome_predicate(text, neg)
+    head_pred, outcome_term, extra_term = _extract_outcome_predicate(text, neg)
     body = _extract_conditions_from_text(text, ontology)
     if not body:
         topic_slug = slugify_phrase(text, max_words=3)
@@ -798,7 +926,12 @@ def draft_rule_suggestion(
 
     rule = Rule(
         id=f"R_DRAFT_{doc_id}_{safe_cid}",
-        head=PredicateAtom(predicate=head_pred, args=[Var("S"), Atom(outcome_val)]),
+        head=PredicateAtom(
+            predicate=head_pred,
+            args=[Var("S"), outcome_term, extra_term]
+            if extra_term is not None
+            else [Var("S"), outcome_term],
+        ),
         body=body,
         priority=5,
         kind="defeasible",

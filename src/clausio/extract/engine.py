@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from clausio.extract.coverage import CoverageReport, compute_coverage
-from clausio.extract.numeric import extract_ranges
+from clausio.extract.numeric import extract_numbers, extract_ranges
 from clausio.extract.patterns import (
     CompiledPattern,
     PatternMatch,
@@ -35,6 +35,7 @@ from clausio.kb.schema import (
     Provenance,
     Rule,
     Str,
+    StrTerm,
     Var,
 )
 from clausio.kb.store import KBStore
@@ -200,6 +201,11 @@ def _link_clause_exceptions(items: list[ExtractedItem], doc: Document) -> None:
             targets = rules_by_clause.get(target_cid, [])
             if targets:
                 rule.exception_of = targets[0].id
+                if rule.head.predicate in {"policy_outcome", "apply", "apply_eligible"}:
+                    rule.head = PredicateAtom(
+                        predicate=targets[0].head.predicate,
+                        args=rule.head.args,
+                    )
                 if rule.priority <= targets[0].priority:
                     rule.priority = targets[0].priority + 4
             else:
@@ -491,13 +497,21 @@ def _extract_generic_table_items(
     doc_id: str,
     table: Table,
     counter_start: int,
+    *,
+    clause_texts: dict[str, str] | None = None,
 ) -> list[ExtractedItem]:
-    """Extract facts from arbitrary layout/key-value/rubric tables when no domain TablePatternSpec matched."""
+    """Extract facts and bracket rules from arbitrary tables when no domain TablePatternSpec matched."""
     items: list[ExtractedItem] = []
     seq = counter_start
     seen_pairs: set[tuple[str, str]] = set()
     hdrs = [h.strip() for h in table.headers]
     non_empty_hdrs = [h for h in hdrs if h]
+
+    use_row_cids = True
+    if table.clause_id and clause_texts is not None:
+        ct = clause_texts.get(table.clause_id, "").lower()
+        if "table" in ct or "tier" in ct or "schedule" in ct or "slab" in ct or "grade" in ct:
+            use_row_cids = False
 
     candidate_rows: list[list[str]] = []
     if non_empty_hdrs and _looks_like_kv_row(hdrs, hdrs):
@@ -509,10 +523,11 @@ def _extract_generic_table_items(
         non_empty = [c for c in cells if c]
         if len(non_empty) < 2:
             continue
+        row_cid = f"{table.id}_r{r_idx}" if (use_row_cids or not table.clause_id) else table.clause_id
         prov = Provenance(
             doc_id=doc_id,
             page=table.page,
-            clause_id=table.clause_id or table.id,
+            clause_id=row_cid,
             span_text=" | ".join(non_empty),
         )
 
@@ -573,48 +588,65 @@ def _extract_generic_table_items(
         first_ranges = extract_ranges(cells[0]) if cells else []
         if first_ranges and len(non_empty) >= 2 and non_empty_hdrs:
             r0 = first_ranges[0]
-            cond_pred = _slug(non_empty_hdrs[0], max_words=4)
-            out_col_idx = 1 if len(cells) > 1 and cells[1] else 0
-            out_val = cells[out_col_idx]
-            head_hdr = (
-                non_empty_hdrs[out_col_idx]
-                if out_col_idx < len(non_empty_hdrs)
-                else "bracket_value"
-            )
-            head_pred = _slug(head_hdr, max_words=4)
-            out_num = _parse_numeric_token(out_val)
-            head_arg: AtomTerm | NumTerm = (
-                Num(out_num) if out_num is not None else Atom(_slug(out_val, max_words=3))
-            )
-            seq += 1
-            rid = f"RG_{doc_id}_{table.id}_rng{r_idx}_{seq}"
-            rule = Rule(
-                id=rid,
-                head=PredicateAtom(predicate=head_pred, args=[Var("S"), head_arg]),
-                body=[
-                    PosLiteral(atom=PredicateAtom(predicate=cond_pred, args=[Var("S"), Var("V")])),
-                    BetweenLiteral(
-                        value=Var("V"),
-                        low=Num(r0.low, r0.unit),
-                        high=Num(r0.high, r0.unit),
-                    ),
-                ],
-                priority=5,
-                kind="defeasible",
-                source=prov,
-                origin="extracted",
-            )
-            items.append(
-                ExtractedItem(
-                    id=rid,
-                    item_type="rule",
-                    rule=rule,
-                    pattern_id="gen_table_range_rule",
-                    clause_id=prov.clause_id,
-                    confidence=0.90,
+            cond_hdr_clean = re.sub(r"\([^)]*\)", "", non_empty_hdrs[0]).strip()
+            cond_pred = _slug(cond_hdr_clean or non_empty_hdrs[0], max_words=4)
+            emitted_b = False
+            for out_col_idx in range(1, len(cells)):
+                out_val = cells[out_col_idx]
+                if not out_val:
+                    continue
+                head_hdr = (
+                    hdrs[out_col_idx]
+                    if out_col_idx < len(hdrs) and hdrs[out_col_idx]
+                    else (
+                        non_empty_hdrs[out_col_idx]
+                        if out_col_idx < len(non_empty_hdrs)
+                        else f"bracket_value_{out_col_idx}"
+                    )
                 )
-            )
-            continue
+                head_pred = _slug(head_hdr, max_words=4)
+                out_nums = [n for n in extract_numbers(out_val) if not n.is_ordinal]
+                head_arg: AtomTerm | NumTerm | StrTerm
+                if len(out_nums) == 1 and re.fullmatch(
+                    r"(?:INR|Rs\.?)?\s*-?\d[\d,]*(?:\.\d+)?\s*(?:%|percent|days?|months?|years?|hours?|marks?|credits?|inr|rs\.?)?",
+                    out_val.strip(),
+                    re.I,
+                ):
+                    head_arg = Num(out_nums[0].value, out_nums[0].unit)
+                else:
+                    out_num = _parse_numeric_token(out_val)
+                    head_arg = Num(out_num) if out_num is not None else Str(out_val)
+                seq += 1
+                rid = f"RG_{doc_id}_{table.id}_rng{r_idx}_c{out_col_idx}_{seq}"
+                rule = Rule(
+                    id=rid,
+                    head=PredicateAtom(predicate=head_pred, args=[Var("S"), head_arg]),
+                    body=[
+                        PosLiteral(atom=PredicateAtom(predicate=cond_pred, args=[Var("S"), Var("V")])),
+                        BetweenLiteral(
+                            value=Var("V"),
+                            low=Num(r0.low, r0.unit),
+                            high=Num(r0.high, r0.unit),
+                        ),
+                    ],
+                    priority=5,
+                    kind="defeasible",
+                    source=prov,
+                    origin="extracted",
+                )
+                items.append(
+                    ExtractedItem(
+                        id=rid,
+                        item_type="rule",
+                        rule=rule,
+                        pattern_id="gen_table_range_rule",
+                        clause_id=prov.clause_id,
+                        confidence=0.90,
+                    )
+                )
+                emitted_b = True
+            if emitted_b:
+                continue
 
         # Case C: Multi-column tabular/rubric rows (e.g., ['A', 'Description', '3'])
         row_label = max(non_empty, key=len)
@@ -660,6 +692,8 @@ def extract_document(
     patterns: Sequence[PatternSpec],
     ontology: Ontology | None = None,
     table_patterns: Sequence[TablePatternSpec] = (),
+    *,
+    use_universal: bool = True,
 ) -> ExtractionReport:
     """Extract facts and rules with provenance from an ingested Document using declarative patterns."""
     compiled = [CompiledPattern(spec) for spec in patterns]
@@ -745,7 +779,7 @@ def extract_document(
                     )
                 )
 
-        if not resolved_hits:
+        if not resolved_hits and use_universal:
             from clausio.extract.universal import compile_universal_clause
 
             u_draft = compile_universal_clause(doc.id, clause, gen_seq, ontology)
@@ -787,12 +821,15 @@ def extract_document(
                     if g_structured:
                         matched_clause_ids.add(clause.id)
 
+    clause_text_map = {c.id: c.text for c in doc.clauses}
     table_items_count = 0
     for tbl in doc.tables:
         t_items = _extract_from_table(doc.id, tbl, table_patterns, ontology, seq)
         is_generic_tbl = False
-        if not t_items:
-            t_items = _extract_generic_table_items(doc.id, tbl, gen_seq)
+        if not t_items and use_universal:
+            t_items = _extract_generic_table_items(
+                doc.id, tbl, gen_seq, clause_texts=clause_text_map
+            )
             is_generic_tbl = bool(t_items)
         if t_items:
             if is_generic_tbl:

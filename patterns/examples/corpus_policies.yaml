@@ -605,7 +605,7 @@ patterns:
           args: ["Var:S"]
 
   - id: cond_curfew_time
-    description: Hostel curfew return hour
+    description: Hostel curfew hours range
     priority: 7
     pattern: "undergraduate hostel residents must return to their assigned hostel block before {TIME:curfew}"
     emit:
@@ -613,7 +613,7 @@ patterns:
       confidence: 0.95
       head:
         predicate: curfew_start_time
-        args: ["Str:{curfew}"]
+        args: ["Str:{curfew} (to 05:30 hours)"]
 
   - id: cond_kettle_ban
     description: Prohibition of heating appliances (Trap A)

@@ -175,12 +175,13 @@ export function EvalDashboardPage() {
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <MetricCard
-              label="Overall Gold Accuracy"
+              label="Strict Dev Accuracy"
               value={evalResults.overall_accuracy * 100}
               decimals={1}
               suffix="%"
               icon={<BarChart3 className="h-4 w-4" />}
               dotTone="success"
+              sublabel={evalResults.accuracy_ci_95 ? `95% CI [${(evalResults.accuracy_ci_95[0] * 100).toFixed(1)}%, ${(evalResults.accuracy_ci_95[1] * 100).toFixed(1)}%]` : undefined}
             />
             <MetricCard
               label="Abstention Recall"
@@ -189,23 +190,52 @@ export function EvalDashboardPage() {
               suffix="%"
               icon={<BarChart3 className="h-4 w-4" />}
               dotTone="accent"
+              sublabel={evalResults.clause_f1 !== undefined ? `Clause F1: ${evalResults.clause_f1.toFixed(3)}` : undefined}
             />
             <MetricCard
-              label="Mean Query Latency"
-              value={evalResults.mean_latency_ms}
-              decimals={1}
-              suffix=" ms"
+              label="Wrong-Confident Rate"
+              value={(evalResults.wrong_confident_rate ?? 0) * 100}
+              decimals={2}
+              suffix="%"
               icon={<BarChart3 className="h-4 w-4" />}
               dotTone="info"
+              sublabel={`Mean latency: ${evalResults.mean_latency_ms.toFixed(1)} ms`}
             />
             <MetricCard
               label="Evaluated Gold Questions"
               value={evalResults.total_questions}
               icon={<BarChart3 className="h-4 w-4" />}
               dotTone="success"
-              sublabel="LLM disabled"
+              sublabel="Strict Scorer v2 (LLM disabled)"
             />
           </div>
+
+          {evalResults.splits && (
+            <Card>
+              <h2 className="mb-3 text-[14px] font-semibold">Three-Split Generalization Matrix (Dev / Held-Out / Paraphrase)</h2>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                {(['dev', 'heldout', 'paraphrase'] as const).map((sk) => {
+                  const sp = evalResults.splits?.[sk]
+                  if (!sp) return null
+                  return (
+                    <div key={sk} className="rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[12px] font-semibold uppercase text-[var(--accent)]">{sp.split}</span>
+                        <Badge tone="neutral" mono>{sp.total_questions} Qs</Badge>
+                      </div>
+                      <div className="mt-2 font-mono text-[22px] font-semibold text-[var(--text-1)]">
+                        {(sp.overall_accuracy * 100).toFixed(1)}%
+                      </div>
+                      <div className="mt-1 space-y-0.5 text-[11px] text-[var(--text-3)]">
+                        <div>95% CI: [{(sp.accuracy_ci_95[0] * 100).toFixed(1)}%, {(sp.accuracy_ci_95[1] * 100).toFixed(1)}%]</div>
+                        <div>Clause F1: {sp.clause_f1.toFixed(3)} | Wrong-Conf: {(sp.wrong_confident_rate * 100).toFixed(2)}%</div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </Card>
+          )}
 
           {/* Category + Ablation Charts */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

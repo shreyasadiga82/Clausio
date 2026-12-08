@@ -111,14 +111,14 @@ concepts:
 
   - id: exam_eligible
     label: exam eligibility
-    synonyms: [eligible for end-semester examination, eligible for the end-semester exam, appear in the end-semester examination, appear in the end-semester exam, allowed to take the end-semester exam, take the end-semester exam, end-semester exam, eligible for exam, ese eligibility]
+    synonyms: [eligible for end-semester examination, eligible for the end-semester exam, eligible for ese, appear in the end-semester examination, appear in the end-semester exam, allowed to take the end-semester exam, take the end-semester exam, end-semester exam, eligible for exam, ese eligibility]
     parents: []
     value_type: enum
     predicate: exam_eligible
 
   - id: supplementary_eligible
     label: supplementary exam eligibility
-    synonyms: [eligible for supplementary examination, eligible for the supplementary examination, take the supplementary examination, supplementary exam]
+    synonyms: [eligible for supplementary examination, eligible for the supplementary examination, take the supplementary examination, write the supplementary examination, supplementary examination, supplementary exam]
     parents: []
     value_type: enum
     predicate: supplementary_eligible
@@ -156,7 +156,7 @@ concepts:
 
   - id: inspection_fee
     label: script inspection fee
-    synonyms: [answer script inspection, script inspection, inspecting an evaluated, answer script, end-semester examination answer script]
+    synonyms: [answer script inspection, script inspection, inspecting an evaluated, answer script, end-semester examination answer script, inspects, scripts]
     parents: []
     unit: INR
     value_type: currency
@@ -173,14 +173,14 @@ concepts:
 
   - id: letter_grade
     label: letter grade
-    synonyms: [letter grades, grade points, grading scale, course grading table]
+    synonyms: [letter grades, grade points, grading scale, course grading table, grade and points, what grade, grade point]
     parents: []
     value_type: enum
     predicate: letter_grade
 
   - id: registration_deadline
     label: course registration deadline
-    synonyms: [register for courses, late registration]
+    synonyms: [register for courses, late registration, course registration late fee, registration late fee]
     parents: []
     unit: days
     value_type: duration
@@ -209,7 +209,7 @@ concepts:
 
   - id: reevaluation_refund
     label: re-evaluation fee refund
-    synonyms: [refund of the re-evaluation fee, reevaluation refund]
+    synonyms: [refund of the re-evaluation fee, reevaluation refund, fee refund, fee refund amount, re-evaluation fee refund]
     parents: []
     unit: INR
     value_type: currency
@@ -224,7 +224,7 @@ concepts:
 
   - id: component_reeval_eligible
     label: component re-evaluation eligibility
-    synonyms: [formal re-evaluation of my continuous internal assessment, formal re-evaluation of continuous internal assessment, re-evaluation of my continuous internal assessment, cia re-evaluation, formal re-evaluation of cia]
+    synonyms: [formal re-evaluation of my continuous internal assessment, formal re-evaluation of continuous internal assessment, re-evaluation of my continuous internal assessment, continuous internal assessment scores, internal assessment scores, cia re-evaluation, formal re-evaluation of cia]
     parents: []
     value_type: enum
     predicate: component_reeval_eligible

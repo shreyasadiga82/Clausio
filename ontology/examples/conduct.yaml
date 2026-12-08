@@ -45,7 +45,7 @@ concepts:
 
   - id: offence_level
     label: offence severity level
-    synonyms: [offence level, minor offence, major offence, severe offence, violation level, disciplinary offence, offence severity tiers, severity tiers]
+    synonyms: [offence level, minor offence, major offence, severe offence, violation level, disciplinary offence]
     parents: []
     value_type: enum
     predicate: offence_level
@@ -53,7 +53,7 @@ concepts:
 
   - id: months_since_prior
     label: months since prior offence
-    synonyms: [months after their first, months after prior, prior minor offence]
+    synonyms: [months after their first, months after prior, prior minor offence, months ago, months after a prior]
     parents: []
     unit: months
     value_type: duration
@@ -70,10 +70,18 @@ concepts:
 
   - id: minor_offences_in_year
     label: minor offences in academic year
-    synonyms: [minor offences count, repeat minor offences]
+    synonyms: [minor offences count, repeat minor offences, second minor, third minor, second minor offence, third minor offence]
     parents: []
     value_type: numeric
     predicate: minor_offences_in_year
+    askable: true
+
+  - id: repeat_major_offence
+    label: second major offence
+    synonyms: [second major offence, second major]
+    parents: []
+    value_type: boolean
+    predicate: repeat_major_offence
     askable: true
 
   - id: biometric_absence_proof
@@ -236,7 +244,7 @@ concepts:
 
   - id: appeal_pending
     label: pending disciplinary appeal
-    synonyms: [files an appeal, appeal pending]
+    synonyms: [files an appeal, appeals, appeal pending]
     parents: []
     value_type: boolean
     predicate: appeal_pending
@@ -249,6 +257,13 @@ concepts:
     value_type: boolean
     predicate: active_safety_threat
     askable: true
+
+  - id: offence_tier_count
+    label: offence severity tiers
+    synonyms: [offence severity tiers, offence severity tier, severity tiers]
+    parents: []
+    value_type: numeric
+    predicate: offence_tier_count
 
   - id: total_repeat_minor_penalty
     label: total fine for three minor offences
