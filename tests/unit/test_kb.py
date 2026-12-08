@@ -210,7 +210,7 @@ def test_dsl_syntax_errors_include_line_col_and_hint(
 
 
 def test_ontology_load_directory_and_isa_closure() -> None:
-    ont = Ontology.from_directory(ROOT / "ontology")
+    ont = Ontology.from_directory(ROOT / "ontology", include_examples=True)
     assert len(ont.concepts) >= 35
     assert ont.is_a("ug_student", "student")
     assert ont.is_a("pg_student", "student")
@@ -494,7 +494,7 @@ def test_store_query_rules_by_arg0_and_kind_and_concept() -> None:
 
 
 def test_ontology_predicate_arities_and_all_surface_forms(tmp_path: Path) -> None:
-    ont = Ontology.from_directory(ROOT / "ontology")
+    ont = Ontology.from_directory(ROOT / "ontology", include_examples=True)
     arities = ont.predicate_arities()
     assert arities["medical_leave_approved"] == 1
     assert arities["attendance"] == 2

@@ -81,18 +81,17 @@ def render_document_summary(doc: Document) -> None:
 def _load_workspace_kb(
     doc_files: list[Path] | None = None,
     rules_files: list[Path] | None = None,
+    *,
+    include_examples: bool = False,
 ) -> tuple[KBStore, Ontology]:
-    ont = Ontology.from_directory(ROOT / "ontology")
-    pats, tpats = load_patterns_from_directory(ROOT / "patterns")
+    use_ex = include_examples or doc_files is None
+    ont = Ontology.from_directory(ROOT / "ontology", include_examples=use_ex)
+    pats, tpats = load_patterns_from_directory(ROOT / "patterns", include_examples=use_ex)
     kb = KBStore()
     files = doc_files or [
         p
-        for p in [
-            ROOT / "data" / "corpus" / "academic_regulations.docx",
-            ROOT / "data" / "corpus" / "scholarship_fee_policy.pdf",
-            ROOT / "data" / "corpus" / "lab_hostel_conduct_policy.docx",
-        ]
-        if p.is_file()
+        for p in sorted((ROOT / "data" / "corpus").iterdir())
+        if p.is_file() and p.suffix.lower() in {".docx", ".pdf", ".txt", ".md"}
     ]
     for fpath in files:
         doc = ingest_file(fpath)
@@ -100,8 +99,10 @@ def _load_workspace_kb(
         populate_kb_from_items(kb, rep.items)
 
     loaded_paths: set[Path] = set()
-    rules_dir = ROOT / "rules"
-    default_rls = sorted(rules_dir.glob("*.rl")) if rules_dir.is_dir() else []
+    rule_dirs = [ROOT / "rules"]
+    if use_ex and (ROOT / "rules" / "examples").is_dir():
+        rule_dirs.append(ROOT / "rules" / "examples")
+    default_rls = [rl for rd in rule_dirs if rd.is_dir() for rl in sorted(rd.glob("*.rl"))]
     for rl in [*default_rls, *(rules_files or [])]:
         resolved = rl.resolve()
         if resolved in loaded_paths or not resolved.is_file():

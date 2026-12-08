@@ -94,7 +94,7 @@ _COMPARATOR_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     ),
     (
         re.compile(
-            r"\b(?:less\s+than\s+or\s+equal\s+to|at\s+most|not\s+exceeding|no\s+more\s+than|up\s+to)\b|<=",
+            r"\b(?:less\s+than\s+or\s+equal\s+to|at\s+most|does\s+not\s+exceed|do\s+not\s+exceed|not\s+exceed(?:ing|s)?|no\s+more\s+than|up\s+to)\b|<=",
             re.I,
         ),
         "<=",
@@ -196,9 +196,12 @@ def parse_comparator_phrase(text: str) -> str | None:
 
 
 def extract_ranges(text: str) -> list[ParsedRange]:
-    """Extract numeric ranges ('between X and Y', 'X to Y', 'X - Y') from text."""
+    """Extract numeric ranges ('between X and Y', 'X to Y', 'X - Y') from text, ignoring clock times."""
+    time_spans = [(tm.start(), tm.end()) for tm in _TIME_RE.finditer(text)]
     ranges: list[ParsedRange] = []
     for m in _RANGE_RE.finditer(text):
+        if any(not (m.end() <= ts or m.start() >= te) for ts, te in time_spans):
+            continue
         low = float(m.group(1).replace(",", ""))
         high = float(m.group(3).replace(",", ""))
         u1 = m.group(2)

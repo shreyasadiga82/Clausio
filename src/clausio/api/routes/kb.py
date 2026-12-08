@@ -334,6 +334,8 @@ def review_extracted_item(
 
     if payload.action in {"accept", "edit"}:
         state.review_queue.apply_to_store(state.kb)
+        if state.accepted_pack_path is not None:
+            state.review_queue.export_manual_rules(state.accepted_pack_path)
     state.sessions.clear()
     state.persist_kb_and_sync(
         "review",

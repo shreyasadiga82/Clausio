@@ -48,6 +48,35 @@ if ($Rebuild -or -not (Test-Path $WebDistIndex)) {
 
 $ApiProc = $null
 
+function Test-PortFree {
+    param([int]$CandidatePort)
+    try {
+        $Listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $CandidatePort)
+        $Listener.Start()
+        $Listener.Stop()
+        return $true
+    }
+    catch {
+        return $false
+    }
+}
+
+$RequestedPort = $Port
+$SelectedPort = $null
+for ($Candidate = $RequestedPort; $Candidate -le ($RequestedPort + 20); $Candidate++) {
+    if (Test-PortFree -CandidatePort $Candidate) {
+        $SelectedPort = $Candidate
+        break
+    }
+}
+if ($null -eq $SelectedPort) {
+    throw "No free port found in range $RequestedPort..$($RequestedPort + 20)."
+}
+if ($SelectedPort -ne $RequestedPort) {
+    Write-Host "[clausio] Port $RequestedPort is already in use; switching to http://127.0.0.1:$SelectedPort" -ForegroundColor Yellow
+}
+$Port = $SelectedPort
+
 function Stop-ClausioServer {
     if ($script:ApiProc -and -not $script:ApiProc.HasExited) {
         Write-Host "`n[clausio] Stopping Clausio server (PID $($script:ApiProc.Id))..." -ForegroundColor Yellow
@@ -73,12 +102,19 @@ try {
         }
         try {
             $Resp = Invoke-RestMethod -Uri $HealthUrl -Method Get -TimeoutSec 2
+            Start-Sleep -Milliseconds 200
+            if ($ApiProc.HasExited) {
+                throw "Server exited during startup with code $($ApiProc.ExitCode) (port $Port conflict)."
+            }
             if ($Resp.status -eq "ok") {
                 $Ready = $true
                 break
             }
         }
         catch {
+            if ($ApiProc.HasExited) {
+                throw "Server exited prematurely with code $($ApiProc.ExitCode)."
+            }
             Start-Sleep -Milliseconds 500
         }
     }

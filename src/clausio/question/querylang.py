@@ -40,7 +40,7 @@ _PREFIX_RE = re.compile(
 
 
 def parse_console_query(text: str) -> ParsedConsoleQuery:
-    """Parse a typed console query such as `?- exam_eligible(me, X) WITH attendance(me, 72).`."""
+    """Parse a typed console query such as `?- eligible(me, X) WITH metric(me, 72).`."""
     m = _PREFIX_RE.match(text)
     if not m:
         raise ValueError(

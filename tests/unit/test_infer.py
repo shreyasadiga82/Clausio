@@ -689,8 +689,10 @@ def test_corpus_grading_table_extracted_rules(val: int, expected_grade: str) -> 
     from clausio.kb import Ontology
 
     doc = ingest_file("data/corpus/academic_regulations.docx")
-    pats, tpats = load_patterns_from_directory("patterns")
-    rep = extract_document(doc, pats, Ontology.from_directory("ontology"), tpats)
+    pats, tpats = load_patterns_from_directory("patterns", include_examples=True)
+    rep = extract_document(
+        doc, pats, Ontology.from_directory("ontology", include_examples=True), tpats
+    )
     kb = KBStore()
     populate_kb_from_items(kb, rep.items)
 

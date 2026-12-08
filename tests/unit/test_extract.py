@@ -132,7 +132,9 @@ def test_pattern_dsl_alternatives_optional_and_overlap() -> None:
         ],
     )
     report = extract_document(
-        doc, [spec_low, spec_high], Ontology.from_directory(ROOT / "ontology")
+        doc,
+        [spec_low, spec_high],
+        Ontology.from_directory(ROOT / "ontology", include_examples=True),
     )
     assert len(report.items) == 1
     assert report.items[0].pattern_id == "p_high"
@@ -172,8 +174,8 @@ def test_pattern_compiler_errors() -> None:
 
 def test_extraction_precision_recall_and_provenance_on_corpus() -> None:
     """Acceptance: precision >= 0.90, recall >= 0.80, every item has provenance, coverage report."""
-    ont = Ontology.from_directory(ROOT / "ontology")
-    pats, tpats = load_patterns_from_directory(ROOT / "patterns")
+    ont = Ontology.from_directory(ROOT / "ontology", include_examples=True)
+    pats, tpats = load_patterns_from_directory(ROOT / "patterns", include_examples=True)
     gold_raw = json.loads(
         (ROOT / "data" / "gold" / "extraction_labels.json").read_text(encoding="utf-8")
     )
@@ -276,8 +278,10 @@ def test_coverage_ranks_normative_clauses_higher() -> None:
 
 def test_review_queue_accept_edit_reject_manual_and_export(tmp_path: Path) -> None:
     doc = ingest_file(ROOT / "data" / "corpus" / "academic_regulations.docx")
-    pats, tpats = load_patterns_from_directory(ROOT / "patterns")
-    rep = extract_document(doc, pats, Ontology.from_directory(ROOT / "ontology"), tpats)
+    pats, tpats = load_patterns_from_directory(ROOT / "patterns", include_examples=True)
+    rep = extract_document(
+        doc, pats, Ontology.from_directory(ROOT / "ontology", include_examples=True), tpats
+    )
 
     rq = ReviewQueue(rep.items)
     rule_items = [it for it in rq.list_items() if it.item_type == "rule"]

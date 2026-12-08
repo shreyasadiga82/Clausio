@@ -443,6 +443,7 @@ def _extract_scenario_facts(
     quantities: list[ExtractedQuantity],
     ontology: Ontology | None,
     subject: str,
+    kb: KBStore | None = None,
 ) -> tuple[list[Fact], set[str]]:
     """Bind numeric and boolean matched concepts to scenario Facts when explicit values appear."""
     facts: list[Fact] = []
@@ -525,16 +526,21 @@ def _extract_scenario_facts(
             consumed_concept_ids.add(cid)
             continue
 
-        # Enum attribute fact when surface directly names an enum value (e.g. "minor offence", "major offence", "severe offence")
+        # Enum attribute fact when surface matches known concept synonyms or rule-bound enum values
         if val_type == "enum" and concept is not None and concept.askable:
-            surf_tok = next(
-                (
-                    w
-                    for w in ("minor", "major", "severe", "tier_1", "tier_2")
-                    if w in tokens[m.start_token : m.end_token]
-                ),
-                None,
-            )
+            enum_candidates: list[str] = []
+            for syn in concept.synonyms:
+                enum_candidates.extend(re.findall(r"[a-z0-9_]+", syn.lower()))
+            if kb is not None:
+                for rule in kb.rules.values():
+                    for lit in rule.body:
+                        atom = getattr(lit, "atom", None)
+                        if atom and atom.predicate == pred and len(atom.args) >= 2:
+                            v = getattr(atom.args[-1], "value", None)
+                            if isinstance(v, str):
+                                enum_candidates.append(v.lower())
+            span_toks = set(tokens[m.start_token : m.end_token])
+            surf_tok = next((w for w in enum_candidates if w in span_toks), None)
             if surf_tok is not None:
                 facts.append(
                     Fact(
@@ -688,7 +694,7 @@ def compile_question(
             ambiguity_candidates.extend(m.concept_ids)
 
     provided_facts, consumed_cids = _extract_scenario_facts(
-        question_text, norm.tokens, all_matches, quantities, ontology, subject
+        question_text, norm.tokens, all_matches, quantities, ontology, subject, kb=kb
     )
 
     # Select goal concept and optional requirement target_predicate

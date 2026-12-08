@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -27,7 +28,19 @@ from clausio.extract import (
 )
 from clausio.infer import Engine
 from clausio.ingest import Document, ingest_file
-from clausio.kb import Atom, Fact, KBChangeEntry, KBStore, Num, Ontology, Rule, Str, parse_program
+from clausio.kb import (
+    Atom,
+    Fact,
+    KBChangeEntry,
+    KBStore,
+    Num,
+    Ontology,
+    Rule,
+    Str,
+    induce_ontology_from_document,
+    parse_program,
+    parse_rule,
+)
 from clausio.question import DialogueSession, IntentSpec, load_intent_specs
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -95,11 +108,15 @@ class AppState:
         *,
         preload_corpus: bool = False,
         require_auth: bool = True,
+        include_examples: bool | None = None,
         db_path: Path | str | None = None,
         email_sender: Callable[[str, str, str], None] | None = None,
         oauth_http_client: httpx.Client | None = None,
     ) -> None:
         self.require_auth = require_auth
+        self.include_examples = (
+            bool(preload_corpus) if include_examples is None else include_examples
+        )
         self.auth_config = AuthConfig.from_env(
             db_path_override=Path(db_path)
             if isinstance(db_path, (Path, str)) and str(db_path) != ":memory:"
@@ -109,11 +126,18 @@ class AppState:
         self.storage = ClausioStorage(effective_db)
         self._custom_email_sender = email_sender
         self.oauth_http_client = oauth_http_client
+        self.accepted_pack_path: Path | None = (
+            ROOT / "rules" / "accepted_pack.rl" if db_path is None else None
+        )
 
-        self.ontology = Ontology.from_directory(ROOT / "ontology")
+        self.ontology = Ontology.from_directory(
+            ROOT / "ontology", include_examples=self.include_examples
+        )
         self.patterns: list[PatternSpec]
         self.table_patterns: list[TablePatternSpec]
-        self.patterns, self.table_patterns = load_patterns_from_directory(ROOT / "patterns")
+        self.patterns, self.table_patterns = load_patterns_from_directory(
+            ROOT / "patterns", include_examples=self.include_examples
+        )
         intents_path = ROOT / "patterns" / "intents.yaml"
         self.intent_specs: list[IntentSpec] = (
             load_intent_specs(intents_path) if intents_path.is_file() else []
@@ -289,34 +313,33 @@ class AppState:
         }
 
     def _bootstrap_corpus(self) -> None:
-        """Load the bundled three-document sample corpus and curated rules when Demo Mode boots or samples are loaded."""
+        """Load bundled sample documents and optional curated packs when Demo Mode boots or samples are loaded."""
         for c in self.ontology.concepts.values():
             self.kb.concepts[c.id] = c
         corpus_dir = ROOT / "data" / "corpus"
         if not corpus_dir.is_dir():
             return
-        for fname in [
-            "academic_regulations.docx",
-            "scholarship_fee_policy.pdf",
-            "lab_hostel_conduct_policy.docx",
-        ]:
-            fpath = corpus_dir / fname
-            if fpath.is_file():
+        for fpath in sorted(corpus_dir.iterdir()):
+            if fpath.is_file() and fpath.suffix.lower() in {".docx", ".pdf", ".txt", ".md"}:
                 self.ingest_and_extract(fpath, doc_id=fpath.stem)
 
-        rules_dir = ROOT / "rules"
-        if rules_dir.is_dir():
-            loaded_curated = 0
-            for rl_path in sorted(rules_dir.glob("*.rl")):
+        rule_dirs = [ROOT / "rules"]
+        if self.include_examples and (ROOT / "rules" / "examples").is_dir():
+            rule_dirs.append(ROOT / "rules" / "examples")
+        loaded_curated = 0
+        for rdir in rule_dirs:
+            if not rdir.is_dir():
+                continue
+            for rl_path in sorted(rdir.glob("*.rl")):
                 r_list, f_list = parse_program(rl_path.read_text(encoding="utf-8"))
                 loaded_curated += len(r_list)
                 self.kb.load_bulk(facts=f_list, rules=r_list, actor="curated_rules")
-            if loaded_curated:
-                self.persist_kb_and_sync(
-                    "rule",
-                    f"Loaded {loaded_curated} curated rules",
-                    route="/rules",
-                )
+        if loaded_curated:
+            self.persist_kb_and_sync(
+                "rule",
+                f"Loaded {loaded_curated} curated rules",
+                route="/rules",
+            )
 
     def _sync_active_concepts(self) -> None:
         """Populate KBStore.concepts strictly from extracted facts/rules + matching ontology specs."""
@@ -332,6 +355,35 @@ class AppState:
             if (c.predicate or cid) in active_preds and cid not in self.kb.concepts:
                 self.kb.concepts[cid] = c
 
+    def _harmonize_universal_arities(self, items: list[ExtractedItem]) -> None:
+        """Prevent arity collisions when universal auto-induced predicates match existing KB predicates."""
+        known_arity: dict[str, int] = {}
+        for f in self.kb.facts.values():
+            known_arity[f.predicate] = len(f.args)
+        for r in self.kb.rules.values():
+            known_arity.setdefault(r.head.predicate, len(r.head.args))
+            for lit in r.body:
+                atom = getattr(lit, "atom", None)
+                if atom is not None:
+                    known_arity.setdefault(atom.predicate, len(atom.args))
+
+        for it in items:
+            if it.rule is None or not (it.id.startswith("RU_") or it.id.startswith("RG_")):
+                continue
+            r = it.rule
+            exp_h = known_arity.get(r.head.predicate)
+            if exp_h is not None and exp_h != len(r.head.args):
+                r.head.predicate = f"{r.head.predicate}_rule"
+            known_arity.setdefault(r.head.predicate, len(r.head.args))
+            for lit in r.body:
+                atom = getattr(lit, "atom", None)
+                if atom is None:
+                    continue
+                exp_b = known_arity.get(atom.predicate)
+                if exp_b is not None and exp_b != len(atom.args):
+                    atom.predicate = f"{atom.predicate}_cond"
+                known_arity.setdefault(atom.predicate, len(atom.args))
+
     def ingest_and_extract(
         self,
         path: Path,
@@ -343,10 +395,41 @@ class AppState:
         doc = ingest_file(path, doc_id=doc_id)
         self.documents[doc.id] = doc
         report = extract_document(doc, self.patterns, self.ontology, self.table_patterns)
+        self._harmonize_universal_arities(report.items)
         self.extraction_reports[doc.id] = report
         for item in report.items:
             self.review_queue.items[item.id] = item
         populate_kb_from_items(self.kb, report.items)
+        # Apply accepted user rule pack (saved from Rule Studio reviews) on re-ingest
+        if self.accepted_pack_path is not None and self.accepted_pack_path.is_file():
+            r_acc, f_acc = parse_program(self.accepted_pack_path.read_text(encoding="utf-8"))
+            if r_acc or f_acc:
+                self.kb.load_bulk(facts=f_acc, rules=r_acc, actor="accepted_pack")
+
+        # Enqueue every unmatched normative clause with a deterministic draft rule suggestion
+        for uc in report.coverage.unmatched_ranked:
+            if uc.importance_score > 0 and uc.suggested_dsl:
+                draft_id = f"DRAFT_{doc.id}_{re.sub(r'[^A-Za-z0-9_]', '_', uc.clause_id)}"
+                try:
+                    draft_rule = parse_rule(uc.suggested_dsl)
+                except Exception:
+                    continue
+                self.review_queue.items[draft_id] = ExtractedItem(
+                    id=draft_id,
+                    item_type="rule",
+                    rule=draft_rule,
+                    pattern_id="universal_draft",
+                    clause_id=uc.clause_id,
+                    confidence=0.45,
+                    status="pending",
+                    suggested_dsl=uc.suggested_dsl,
+                )
+
+        induce_ontology_from_document(
+            doc,
+            self.kb,
+            existing_concepts=self.ontology.concepts if self.include_examples else None,
+        )
         self._sync_active_concepts()
         self.sessions.clear()
         self.storage.save_document(doc.id, doc.model_dump(), report.model_dump(), uploaded_by)

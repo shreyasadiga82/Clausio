@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from clausio.extract.coverage import CoverageReport, compute_coverage
+from clausio.extract.numeric import extract_ranges
 from clausio.extract.patterns import (
     CompiledPattern,
     PatternMatch,
@@ -24,6 +25,7 @@ from clausio.kb.ontology import Ontology
 from clausio.kb.schema import (
     Atom,
     AtomTerm,
+    BetweenLiteral,
     Concept,
     Fact,
     Num,
@@ -33,6 +35,7 @@ from clausio.kb.schema import (
     Provenance,
     Rule,
     Str,
+    Var,
 )
 from clausio.kb.store import KBStore
 
@@ -48,6 +51,7 @@ class ExtractedItem(BaseModel):
     clause_id: str
     confidence: float
     status: Literal["pending", "accepted", "rejected", "edited"] = "pending"
+    suggested_dsl: str | None = None
 
 
 class ExtractionReport(BaseModel):
@@ -512,8 +516,8 @@ def _extract_generic_table_items(
             span_text=" | ".join(non_empty),
         )
 
-        # Case A: Clean 4-col key-value row like ['Course Code', 'AID201A', 'Course Title', 'Artificial Intelligence']
-        # or 2-col ['Semester/Batch', '3rd /2025']
+        # Case A: Clean 4-col key-value row (e.g., two adjacent Field -> Value pairs)
+        # or 2-col Key -> Value row
         is_key_val_shape = len(non_empty) == 2 or (
             len(cells) == 4
             and len(non_empty) == 4
@@ -565,7 +569,54 @@ def _extract_generic_table_items(
             if emitted_kv:
                 continue
 
-        # Case B: Multi-column tabular/rubric rows (e.g., ['A', 'Document Processing...', '3'] or header row inside body)
+        # Case B: Numeric range bracket rows (e.g., ['90-100', 'A', '10'] or ['100,001 - 500,000', ...])
+        first_ranges = extract_ranges(cells[0]) if cells else []
+        if first_ranges and len(non_empty) >= 2 and non_empty_hdrs:
+            r0 = first_ranges[0]
+            cond_pred = _slug(non_empty_hdrs[0], max_words=4)
+            out_col_idx = 1 if len(cells) > 1 and cells[1] else 0
+            out_val = cells[out_col_idx]
+            head_hdr = (
+                non_empty_hdrs[out_col_idx]
+                if out_col_idx < len(non_empty_hdrs)
+                else "bracket_value"
+            )
+            head_pred = _slug(head_hdr, max_words=4)
+            out_num = _parse_numeric_token(out_val)
+            head_arg: AtomTerm | NumTerm = (
+                Num(out_num) if out_num is not None else Atom(_slug(out_val, max_words=3))
+            )
+            seq += 1
+            rid = f"RG_{doc_id}_{table.id}_rng{r_idx}_{seq}"
+            rule = Rule(
+                id=rid,
+                head=PredicateAtom(predicate=head_pred, args=[Var("S"), head_arg]),
+                body=[
+                    PosLiteral(atom=PredicateAtom(predicate=cond_pred, args=[Var("S"), Var("V")])),
+                    BetweenLiteral(
+                        value=Var("V"),
+                        low=Num(r0.low, r0.unit),
+                        high=Num(r0.high, r0.unit),
+                    ),
+                ],
+                priority=5,
+                kind="defeasible",
+                source=prov,
+                origin="extracted",
+            )
+            items.append(
+                ExtractedItem(
+                    id=rid,
+                    item_type="rule",
+                    rule=rule,
+                    pattern_id="gen_table_range_rule",
+                    clause_id=prov.clause_id,
+                    confidence=0.90,
+                )
+            )
+            continue
+
+        # Case C: Multi-column tabular/rubric rows (e.g., ['A', 'Description', '3'])
         row_label = max(non_empty, key=len)
         numeric_vals = [
             c for c in non_empty if c != row_label and _parse_numeric_token(c) is not None
@@ -695,12 +746,46 @@ def extract_document(
                 )
 
         if not resolved_hits:
-            g_items, g_structured = _extract_generic_clause_items(doc.id, clause, gen_seq)
-            if g_items:
-                gen_seq += len(g_items)
-                items.extend(g_items)
-                if g_structured:
-                    matched_clause_ids.add(clause.id)
+            from clausio.extract.universal import compile_universal_clause
+
+            u_draft = compile_universal_clause(doc.id, clause, gen_seq, ontology)
+            u_emitted = False
+            for f in u_draft.facts:
+                gen_seq += 1
+                items.append(
+                    ExtractedItem(
+                        id=f.id,
+                        item_type="fact",
+                        fact=f,
+                        pattern_id=u_draft.pattern_id or "universal_fact",
+                        clause_id=clause.id,
+                        confidence=f.confidence,
+                    )
+                )
+                u_emitted = True
+            for r in u_draft.rules:
+                gen_seq += 1
+                items.append(
+                    ExtractedItem(
+                        id=r.id,
+                        item_type="rule",
+                        rule=r,
+                        pattern_id=u_draft.pattern_id or "universal_rule",
+                        clause_id=clause.id,
+                        confidence=u_draft.confidence,
+                    )
+                )
+                u_emitted = True
+            if u_draft.rules or any(f.predicate != "clause_statement" for f in u_draft.facts):
+                matched_clause_ids.add(clause.id)
+
+            if not u_emitted:
+                g_items, g_structured = _extract_generic_clause_items(doc.id, clause, gen_seq)
+                if g_items:
+                    gen_seq += len(g_items)
+                    items.extend(g_items)
+                    if g_structured:
+                        matched_clause_ids.add(clause.id)
 
     table_items_count = 0
     for tbl in doc.tables:
@@ -739,11 +824,13 @@ def extract_document(
 
 
 def populate_kb_from_items(store: KBStore, items: Sequence[ExtractedItem]) -> None:
-    """Load non-rejected ExtractedItems into a KBStore and register dynamic Concept metadata."""
+    """Load non-rejected, non-draft ExtractedItems into a KBStore and register dynamic Concept metadata."""
     facts: list[Fact] = []
     rules: list[Rule] = []
     for item in items:
         if item.status == "rejected":
+            continue
+        if item.pattern_id == "universal_draft" and item.status == "pending":
             continue
         if item.fact is not None:
             facts.append(item.fact)

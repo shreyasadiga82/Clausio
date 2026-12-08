@@ -1,5 +1,6 @@
 """Knowledge base schema, store, ontology, DSL, and static validation."""
 
+from clausio.kb.bootstrap import induce_ontology_from_document, merge_induced_synonyms
 from clausio.kb.dsl import (
     DSLParseError,
     format_atom,
@@ -92,6 +93,8 @@ __all__ = [
     "format_fact",
     "format_rule",
     "format_rules",
+    "induce_ontology_from_document",
+    "merge_induced_synonyms",
     "normalize_unit",
     "parse_program",
     "parse_rule",

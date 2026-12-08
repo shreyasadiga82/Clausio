@@ -25,6 +25,7 @@ class UnmatchedClause(BaseModel):
     text: str
     importance_score: float
     reasons: list[str] = Field(default_factory=list)
+    suggested_dsl: str | None = None
 
 
 class CoverageReport(BaseModel):
@@ -56,7 +57,9 @@ def score_clause_importance(text: str) -> tuple[float, list[str]]:
 
 
 def compute_coverage(doc: Document, matched_clause_ids: set[str]) -> CoverageReport:
-    """Compute extraction coverage and rank unmatched normative clauses by importance."""
+    """Compute extraction coverage and rank unmatched normative clauses with suggested draft DSL."""
+    from clausio.extract.universal import draft_rule_suggestion
+
     evaluable = [
         c
         for c in doc.clauses
@@ -68,6 +71,9 @@ def compute_coverage(doc: Document, matched_clause_ids: set[str]) -> CoverageRep
         if c.id in matched_clause_ids:
             continue
         score, reasons = score_clause_importance(c.text)
+        suggested_dsl: str | None = None
+        if score > 0:
+            _, suggested_dsl = draft_rule_suggestion(doc.id, c)
         unmatched.append(
             UnmatchedClause(
                 clause_id=c.id,
@@ -75,6 +81,7 @@ def compute_coverage(doc: Document, matched_clause_ids: set[str]) -> CoverageRep
                 text=c.text,
                 importance_score=score,
                 reasons=reasons,
+                suggested_dsl=suggested_dsl,
             )
         )
     unmatched.sort(key=lambda u: (-u.importance_score, u.page, u.clause_id))

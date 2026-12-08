@@ -96,7 +96,7 @@ def find_minimal_counterfactual(
     single_edits: list[tuple[int, Fact, FactChange, float]] = []
 
     for idx, fact in enumerate(user_facts):
-        # 1. Boolean truth flip for unary / boolean facts (e.g. medical_leave_approved)
+        # 1. Boolean truth flip for unary / boolean facts (e.g. exemption_approved)
         if len(fact.args) == 1:
             new_truth = "false" if fact.truth == "true" else "true"
             rep = fact.model_copy(update={"truth": new_truth})
@@ -163,7 +163,7 @@ def find_minimal_counterfactual(
                     )
                 )
 
-    # Also test adding a missing askable boolean fact from rules (e.g. medical_leave_approved(me))
+    # Also test adding a missing askable boolean fact from rules (e.g. override_approved(me))
     existing_preds = {f.predicate for f in user_facts}
     subj_term = goal.args[0] if goal.args else Atom("me")
     extra_askables: list[tuple[Fact, FactChange, float]] = []

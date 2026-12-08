@@ -21,8 +21,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _build_corpus_kb_and_engine() -> tuple[KBStore, Ontology, Engine]:
-    ont = Ontology.from_directory(ROOT / "ontology")
-    pats, tpats = load_patterns_from_directory(ROOT / "patterns")
+    ont = Ontology.from_directory(ROOT / "ontology", include_examples=True)
+    pats, tpats = load_patterns_from_directory(ROOT / "patterns", include_examples=True)
     kb = KBStore()
     for fname in [
         "academic_regulations.docx",

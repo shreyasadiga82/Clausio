@@ -29,25 +29,26 @@ REPORTS_DIR = ROOT / "eval" / "reports"
 _NUM_EXTRACT_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 
-def load_full_workspace() -> tuple[KBStore, Ontology, list[Any]]:
-    """Ingest corpus, extract KB, load ontology/intents/curated rules deterministically."""
-    ont = Ontology.from_directory(ROOT / "ontology")
-    pats, tpats = load_patterns_from_directory(ROOT / "patterns")
+def load_full_workspace(*, include_examples: bool = True) -> tuple[KBStore, Ontology, list[Any]]:
+    """Ingest corpus, extract KB, load ontology/intents and optional curated packs deterministically."""
+    ont = Ontology.from_directory(ROOT / "ontology", include_examples=include_examples)
+    pats, tpats = load_patterns_from_directory(ROOT / "patterns", include_examples=include_examples)
     specs = load_intent_specs(ROOT / "patterns" / "intents.yaml")
     kb = KBStore()
-    for fname in [
-        "academic_regulations.docx",
-        "scholarship_fee_policy.pdf",
-        "lab_hostel_conduct_policy.docx",
-    ]:
-        fpath = ROOT / "data" / "corpus" / fname
+    for fpath in sorted((ROOT / "data" / "corpus").iterdir()):
+        if not fpath.is_file() or fpath.suffix.lower() not in {".docx", ".pdf", ".txt"}:
+            continue
         doc = ingest_file(fpath)
         rep = extract_document(doc, pats, ont, tpats)
         populate_kb_from_items(kb, rep.items)
 
-    rules_dir = ROOT / "rules"
-    if rules_dir.is_dir():
-        for rl in sorted(rules_dir.glob("*.rl")):
+    rule_dirs = [ROOT / "rules"]
+    if include_examples and (ROOT / "rules" / "examples").is_dir():
+        rule_dirs.append(ROOT / "rules" / "examples")
+    for rdir in rule_dirs:
+        if not rdir.is_dir():
+            continue
+        for rl in sorted(rdir.glob("*.rl")):
             r_list, f_list = parse_program(rl.read_text(encoding="utf-8"))
             kb.load_bulk(facts=f_list, rules=r_list, actor="curated")
     return kb, ont, specs

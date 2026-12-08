@@ -156,14 +156,18 @@ class Ontology:
         return count
 
     @classmethod
-    def from_directory(cls, directory: str | Path) -> Ontology:
-        """Load all *.yaml and *.yml ontology files in a directory."""
+    def from_directory(cls, directory: str | Path, *, include_examples: bool = False) -> Ontology:
+        """Load *.yaml and *.yml ontology files in a directory (and optional examples/ pack)."""
         ont = cls()
         dir_path = Path(directory)
         if not dir_path.is_dir():
             return ont
-        for yml_path in sorted(list(dir_path.glob("*.yaml")) + list(dir_path.glob("*.yml"))):
-            ont.load_yaml_file(yml_path)
+        dirs = [dir_path]
+        if include_examples and (dir_path / "examples").is_dir():
+            dirs.append(dir_path / "examples")
+        for d in dirs:
+            for yml_path in sorted(list(d.glob("*.yaml")) + list(d.glob("*.yml"))):
+                ont.load_yaml_file(yml_path)
         return ont
 
     def ancestors(self, concept_id: str) -> set[str]:

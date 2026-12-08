@@ -173,6 +173,7 @@ export interface ExtractedItem {
   clause_id: string
   confidence: number
   status: 'pending' | 'accepted' | 'rejected' | 'edited'
+  suggested_dsl?: string | null
 }
 
 export interface ExtractionReport {
@@ -194,6 +195,7 @@ export interface ExtractionReport {
       text: string
       importance_score: number
       reasons: string[]
+      suggested_dsl?: string | null
     }[]
   }
 }

@@ -65,7 +65,7 @@ def _synthesize_compare_hypothesis(
     l_rt = to_rt_term(lit.left)
     r_rt = to_rt_term(lit.right)
     if isinstance(l_rt, RTVar) and l_rt.name not in subst and isinstance(r_rt, RTNum):
-        # Bound variable comes from an abduced metric fact e.g. cgpa(S, C) with C >= 8.5
+        # Bound variable comes from an abduced metric fact e.g. score(S, V) with V >= 80
         _ = prior_missing
         unit_s = f" {r_rt.unit}" if r_rt.unit else ""
         return {**subst, l_rt.name: RTAtom(f"({lit.op} {r_rt.value:g}{unit_s})")}, ""

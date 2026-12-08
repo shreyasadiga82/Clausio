@@ -108,6 +108,15 @@ export function RuleStudioPage({ initialRuleId }: { initialRuleId?: string | nul
 
   const currentReview = reviewItems[reviewIdx] || null
 
+  useEffect(() => {
+    if (!currentReview) return
+    setEditDsl(
+      currentReview.suggested_dsl ||
+        JSON.stringify(currentReview.rule || currentReview.fact || {}, null, 2),
+    )
+    setEditingReview(false)
+  }, [currentReview])
+
   const handleReviewAction = useCallback(
     async (action: 'accept' | 'reject' | 'edit') => {
       if (!currentReview) return
@@ -288,6 +297,11 @@ export function RuleStudioPage({ initialRuleId }: { initialRuleId?: string | nul
                   <Badge tone="info" mono>
                     pattern: {currentReview.pattern_id}
                   </Badge>
+                  {currentReview.pattern_id === 'universal_draft' && (
+                    <Badge tone="warning" mono>
+                      Draft Suggestion
+                    </Badge>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--text-3)]">
                   <span>Shortcuts: A Accept · E Edit · R Reject · J/K Next/Prev</span>
@@ -318,7 +332,9 @@ export function RuleStudioPage({ initialRuleId }: { initialRuleId?: string | nul
 
                 <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface-2)] p-4">
                   <div className="mb-2 text-[12px] font-medium text-[var(--text-2)]">
-                    Extracted {currentReview.item_type.toUpperCase()} (confidence {(currentReview.confidence * 100).toFixed(0)}%)
+                    {currentReview.pattern_id === 'universal_draft'
+                      ? 'Suggested Draft Rule (unmatched normative clause)'
+                      : `Extracted ${currentReview.item_type.toUpperCase()} (confidence ${(currentReview.confidence * 100).toFixed(0)}%)`}
                   </div>
                   {editingReview ? (
                     <Textarea
@@ -328,8 +344,8 @@ export function RuleStudioPage({ initialRuleId }: { initialRuleId?: string | nul
                       className="font-mono"
                     />
                   ) : (
-                    <pre className="overflow-auto font-mono text-[12px] text-[var(--text-1)]">
-                      {JSON.stringify(currentReview.rule || currentReview.fact, null, 2)}
+                    <pre className="overflow-auto whitespace-pre-wrap font-mono text-[12px] text-[var(--text-1)]">
+                      {currentReview.suggested_dsl || JSON.stringify(currentReview.rule || currentReview.fact, null, 2)}
                     </pre>
                   )}
                 </div>

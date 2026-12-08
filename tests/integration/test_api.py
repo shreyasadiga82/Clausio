@@ -212,7 +212,7 @@ def test_cli_extract_ask_explain_and_eval() -> None:
             "ask",
             "What is the re-evaluation fee?",
             "--rules",
-            str(ROOT / "rules" / "corpus_bridge.rl"),
+            str(ROOT / "rules" / "examples" / "corpus_bridge.rl"),
         ],
     )
     assert r_ask.exit_code == 0
@@ -221,7 +221,9 @@ def test_cli_extract_ask_explain_and_eval() -> None:
     r_exp = runner.invoke(app=cli_app, args=["explain", "exam_eligible", "--mode", "abduce"])
     assert r_exp.exit_code == 0
 
-    r_val = runner.invoke(app=cli_app, args=["validate", str(ROOT / "rules" / "corpus_bridge.rl")])
+    r_val = runner.invoke(
+        app=cli_app, args=["validate", str(ROOT / "rules" / "examples" / "corpus_bridge.rl")]
+    )
     assert r_val.exit_code == 0
     assert "Valid: True" in r_val.stdout
 

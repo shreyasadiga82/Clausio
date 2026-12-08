@@ -31,6 +31,28 @@ if [[ "$REBUILD" -eq 1 || ! -f "$ROOT/web/dist/index.html" ]]; then
   (cd "$ROOT/web" && npm run build)
 fi
 
+SELECTED_PORT=""
+for candidate in $(seq "$PORT" "$((PORT + 20))"); do
+  if "$VENV_PY" -c "import socket, sys; s=socket.socket();
+try:
+  s.bind(('127.0.0.1', $candidate))
+  s.close()
+  sys.exit(0)
+except OSError:
+  sys.exit(1)" 2>/dev/null; then
+    SELECTED_PORT="$candidate"
+    break
+  fi
+done
+if [[ -z "$SELECTED_PORT" ]]; then
+  echo "[clausio] No free port found in range $PORT..$((PORT + 20))." >&2
+  exit 1
+fi
+if [[ "$SELECTED_PORT" != "$PORT" ]]; then
+  echo "[clausio] Port $PORT is already in use; switching to http://127.0.0.1:$SELECTED_PORT"
+fi
+PORT="$SELECTED_PORT"
+
 API_PID=""
 cleanup() {
   if [[ -n "$API_PID" ]] && kill -0 "$API_PID" 2>/dev/null; then
@@ -54,8 +76,11 @@ for _ in $(seq 1 60); do
     exit 1
   fi
   if "$VENV_PY" -c "import urllib.request, json, sys; d=json.loads(urllib.request.urlopen('$HEALTH_URL', timeout=2).read()); sys.exit(0 if d.get('status')=='ok' else 1)" 2>/dev/null; then
-    READY=1
-    break
+    sleep 0.2
+    if kill -0 "$API_PID" 2>/dev/null; then
+      READY=1
+      break
+    fi
   fi
   sleep 0.5
 done

@@ -270,17 +270,23 @@ def load_pattern_file(path: str | Path) -> tuple[list[PatternSpec], list[TablePa
 
 def load_patterns_from_directory(
     directory: str | Path,
+    *,
+    include_examples: bool = False,
 ) -> tuple[list[PatternSpec], list[TablePatternSpec]]:
-    """Load all *.yaml and *.yml pattern files in a directory."""
+    """Load *.yaml and *.yml pattern files in a directory (and optional examples/ pack)."""
     dir_path = Path(directory)
     all_patterns: list[PatternSpec] = []
     all_table_patterns: list[TablePatternSpec] = []
     if not dir_path.is_dir():
         return all_patterns, all_table_patterns
-    for yml in sorted(list(dir_path.glob("*.yaml")) + list(dir_path.glob("*.yml"))):
-        p, tp = load_pattern_file(yml)
-        all_patterns.extend(p)
-        all_table_patterns.extend(tp)
+    dirs = [dir_path]
+    if include_examples and (dir_path / "examples").is_dir():
+        dirs.append(dir_path / "examples")
+    for d in dirs:
+        for yml in sorted(list(d.glob("*.yaml")) + list(d.glob("*.yml"))):
+            p, tp = load_pattern_file(yml)
+            all_patterns.extend(p)
+            all_table_patterns.extend(tp)
     return all_patterns, all_table_patterns
 
 

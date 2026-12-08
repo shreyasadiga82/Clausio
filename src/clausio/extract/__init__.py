@@ -28,6 +28,7 @@ from clausio.extract.patterns import (
     load_patterns_from_directory,
 )
 from clausio.extract.review import ReviewQueue
+from clausio.extract.universal import compile_universal_clause, draft_rule_suggestion
 
 __all__ = [
     "AtomTemplate",
@@ -44,7 +45,9 @@ __all__ = [
     "ReviewQueue",
     "TablePatternSpec",
     "UnmatchedClause",
+    "compile_universal_clause",
     "compute_coverage",
+    "draft_rule_suggestion",
     "extract_document",
     "extract_numbers",
     "extract_ranges",

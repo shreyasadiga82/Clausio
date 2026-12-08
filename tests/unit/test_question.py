@@ -50,7 +50,7 @@ def test_damerau_levenshtein_and_thresholds() -> None:
 
 
 def test_trie_longest_match_prefers_longer_phrase() -> None:
-    ont = Ontology.from_directory(ROOT / "ontology")
+    ont = Ontology.from_directory(ROOT / "ontology", include_examples=True)
     trie = ConceptTrie.from_ontology_and_kb(ont)
     nq = normalize_question("What is the re-evaluation fee for script inspection?")
     matches = trie.longest_match_scan(nq.tokens)
@@ -61,7 +61,7 @@ def test_trie_longest_match_prefers_longer_phrase() -> None:
 
 def test_gold_sets_intent_accuracy_concept_f1_and_typo_robustness() -> None:
     """Acceptance: intent >= 90%, concept-match F1 >= 0.90, typo-robustness >= 85%."""
-    ont = Ontology.from_directory(ROOT / "ontology")
+    ont = Ontology.from_directory(ROOT / "ontology", include_examples=True)
     specs = load_intent_specs(ROOT / "patterns" / "intents.yaml")
     trie = ConceptTrie.from_ontology_and_kb(ont)
 
@@ -132,7 +132,7 @@ def test_gold_sets_intent_accuracy_concept_f1_and_typo_robustness() -> None:
 
 
 def test_slots_scenario_fact_extraction_and_requirement_mode() -> None:
-    ont = Ontology.from_directory(ROOT / "ontology")
+    ont = Ontology.from_directory(ROOT / "ontology", include_examples=True)
     specs = load_intent_specs(ROOT / "patterns" / "intents.yaml")
 
     q1 = compile_question(
@@ -186,7 +186,7 @@ def test_querylang_parse_and_format_roundtrip() -> None:
 
 
 def test_dialogue_multi_turn_memory_retraction_and_followup() -> None:
-    ont = Ontology.from_directory(ROOT / "ontology")
+    ont = Ontology.from_directory(ROOT / "ontology", include_examples=True)
     specs = load_intent_specs(ROOT / "patterns" / "intents.yaml")
     session = DialogueSession(ont, specs)
 
